@@ -4,7 +4,7 @@ const crypto = require('node:crypto');
 const express = require('express');
 const multer = require('multer');
 const config = require('./config');
-const { db, now, id, setting, getAccount, saveAccount, removeAccount, getPost, listPosts, refreshPostStatus } = require('./db');
+const { db, now, id, setting, listConnections, getConnection, upsertConnection, saveConnectionData, removeConnection, listDestinations, findDestination, getPost, listPosts, refreshPostStatus } = require('./db');
 const scheduler = require('./scheduler');
 const meta = require('./platforms/meta');
 const tiktok = require('./platforms/tiktok');
@@ -120,9 +120,9 @@ app.get('/auth/:platform/callback', async (req, res) => {
   if (error) return back(`${platform}: ${desc || error}`);
   if (!saved || saved.platform !== platform || saved.expires < Date.now()) return back('That sign-in link expired. Try connecting again.');
   try {
-    const data = await provider.handleCallback(String(code), redirectUri(platform));
-    saveAccount(platform, { ...data, connectedAt: now() });
-    back(platform, true);
+    const { externalId, name, data } = await provider.handleCallback(String(code), redirectUri(platform));
+    upsertConnection(platform, externalId, name, data);
+    back(name || platform, true);
   } catch (e) {
     console.error(`[oauth] ${platform}:`, e.message);
     back(e.message);
@@ -136,46 +136,33 @@ const wrap = (fn) => (req, res) => Promise.resolve(fn(req, res)).catch((e) => {
 });
 
 app.get('/api/accounts', (req, res) => {
-  const m = getAccount('meta');
-  const t = getAccount('tiktok');
-  const y = getAccount('youtube');
-  const page = m?.pages?.find((p) => p.id === m.selectedPageId);
+  const connections = listConnections().map((c) => ({
+    id: c.id,
+    provider: c.provider,
+    name: c.name,
+    connectedAt: c.connected_at,
+    pages: c.provider === 'meta' ? (c.data.pages || []).map((p) => ({ id: p.id, name: p.name, instagram: p.ig?.username || null })) : undefined,
+  }));
   res.json({
     baseUrl: config.baseUrl,
+    configured: config.configured,
     redirectUris: { meta: redirectUri('meta'), tiktok: redirectUri('tiktok'), youtube: redirectUri('youtube') },
-    meta: {
-      configured: config.configured.meta,
-      connected: !!m,
-      userName: m?.userName,
-      pages: (m?.pages || []).map((p) => ({ id: p.id, name: p.name, instagram: p.ig?.username || null })),
-      selectedPageId: m?.selectedPageId,
-      facebook: page ? page.name : null,
-      instagram: page?.ig?.username || null,
-    },
-    tiktok: { configured: config.configured.tiktok, connected: !!t, name: t?.displayName || null },
-    youtube: { configured: config.configured.youtube, connected: !!y, name: y?.channelTitle || null },
+    connections,
+    destinations: listDestinations().map(({ key, platform, label }) => ({ key, platform, label })),
   });
 });
 
-app.post('/api/accounts/meta/page', (req, res) => {
-  const m = getAccount('meta');
-  if (!m) return res.status(400).json({ error: 'Facebook is not connected.' });
-  if (!m.pages.some((p) => p.id === req.body.pageId)) return res.status(400).json({ error: 'Unknown Page.' });
-  m.selectedPageId = req.body.pageId;
-  saveAccount('meta', m);
-  res.json({ ok: true });
-});
-
-app.delete('/api/accounts/:platform', (req, res) => {
-  if (!PROVIDERS[req.params.platform]) return res.status(404).json({ error: 'Unknown platform' });
-  removeAccount(req.params.platform);
+app.delete('/api/connections/:id', (req, res) => {
+  if (!getConnection(req.params.id)) return res.status(404).json({ error: 'Not found' });
+  removeConnection(req.params.id);
   res.json({ ok: true });
 });
 
 app.get('/api/tiktok/creator', wrap(async (req, res) => {
-  const t = getAccount('tiktok');
-  if (!t) return res.status(400).json({ error: 'TikTok is not connected.' });
-  const info = await tiktok.creatorInfo(t, (a) => saveAccount('tiktok', a));
+  const dest = findDestination(String(req.query.key || ''));
+  if (!dest || dest.platform !== 'tiktok') return res.status(400).json({ error: 'That TikTok account is not connected.' });
+  const conn = getConnection(dest.connectionId);
+  const info = await tiktok.creatorInfo(conn.data, (a) => saveConnectionData(conn.id, a));
   res.json(info);
 }));
 
@@ -214,10 +201,16 @@ function validate(body) {
   const targets = Array.isArray(body.targets) ? body.targets : [];
   if (!targets.length) throw Object.assign(new Error('Pick at least one platform.'), { status: 400 });
   const seen = new Set();
+  const dests = listDestinations();
   for (const t of targets) {
     if (!PLATFORMS.includes(t.platform)) throw Object.assign(new Error(`Unknown platform ${t.platform}`), { status: 400 });
-    if (seen.has(t.platform)) throw Object.assign(new Error(`${t.platform} is listed twice.`), { status: 400 });
-    seen.add(t.platform);
+    if (t.accountKey) {
+      const d = dests.find((x) => x.key === t.accountKey);
+      if (!d || d.platform !== t.platform) throw Object.assign(new Error(`One of the ${t.platform} accounts is no longer connected. Untick it or reconnect it.`), { status: 400 });
+    }
+    const k = t.accountKey || t.platform;
+    if (seen.has(k)) throw Object.assign(new Error(`An account is listed twice.`), { status: 400 });
+    seen.add(k);
     if ((t.caption || '').length > LIMITS[t.platform]) throw Object.assign(new Error(`The ${t.platform} caption is over ${LIMITS[t.platform]} characters.`), { status: 400 });
   }
   const draft = !body.postNow && !body.scheduledAt;
@@ -252,8 +245,8 @@ function validate(body) {
 
 function writeTargets(postId, targets) {
   db.prepare('DELETE FROM targets WHERE post_id = ?').run(postId);
-  const ins = db.prepare("INSERT INTO targets (id, post_id, platform, caption, options, status) VALUES (?, ?, ?, ?, ?, 'pending')");
-  for (const t of targets) ins.run(id(), postId, t.platform, t.caption || '', JSON.stringify(t.options || {}));
+  const ins = db.prepare("INSERT INTO targets (id, post_id, platform, account_key, caption, options, status) VALUES (?, ?, ?, ?, ?, ?, 'pending')");
+  for (const t of targets) ins.run(id(), postId, t.platform, t.accountKey || null, t.caption || '', JSON.stringify(t.options || {}));
 }
 
 app.get('/api/posts', (req, res) => res.json(listPosts({ from: req.query.from, to: req.query.to })));

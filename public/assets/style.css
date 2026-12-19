@@ -159,3 +159,6 @@ textarea { min-height: 110px; resize: vertical; }
 .thumb-box { margin-top: 18px; padding-top: 14px; border-top: 1px solid var(--line); }
 .thumb-row { display: flex; gap: 12px; align-items: flex-start; margin-top: 6px; }
 .thumb-img { width: 72px; aspect-ratio: 9/16; object-fit: cover; border-radius: 8px; background: var(--bone); flex: none; }
+.acct-row { display: flex; gap: 10px; align-items: center; padding: 8px 10px; background: var(--bone); border-radius: 10px; }
+.acct-row .grow { flex: 1; min-width: 0; }
+.plat.off { cursor: default; opacity: .6; }

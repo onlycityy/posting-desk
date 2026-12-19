@@ -120,7 +120,7 @@ function postRow(p) {
     el('div', {},
       el('div', { class: 'mono' }, p.scheduled_at ? fmtDateTime(p.scheduled_at) : 'Draft'),
       el('div', { class: 'cap' }, firstCaption(p)),
-      el('div', { class: 'badges' }, p.targets.map((t) => el('span', { class: `badge ${t.status}` }, el('span', { class: `dot ${t.platform}` }), PNAME[t.platform],
+      el('div', { class: 'badges' }, p.targets.map((t) => el('span', { class: `badge ${t.status}` }, el('span', { class: `dot ${t.platform}` }), t.account_label || PNAME[t.platform],
         t.status === 'published' ? ' ✓' : t.status === 'failed' ? ' ✕' : t.status === 'publishing' ? ' …' : '')))),
     el('div', { class: 'status-pill' }, STATUS_LABEL[p.status] || p.status));
 }
@@ -162,42 +162,58 @@ async function loadAccounts() {
     el('div', { class: 'small' }, label),
     el('div', { class: 'copy' }, el('code', { title: value }, value),
       el('button', { class: 'btn small', onclick: () => { navigator.clipboard.writeText(value); toast('Copied'); } }, 'Copy')));
-  const stateLine = (cfg, connected, text) => el('div', { class: `state ${connected ? 'on' : cfg ? 'off' : 'need'}` },
-    connected ? `● Connected${text ? `: ${text}` : ''}` : cfg ? '○ Not connected' : '○ App keys not added yet (see the setup guide)');
-  const actions = (platform, cfg, connected) => el('div', { style: 'display:flex;gap:8px;flex-wrap:wrap' },
-    el('a', { class: `btn ${connected ? '' : 'primary'}`, href: `/auth/${platform}/start`, style: 'text-decoration:none' + (cfg ? '' : ';pointer-events:none;opacity:.5') }, connected ? 'Reconnect' : 'Connect'),
-    connected ? el('button', { class: 'btn danger', onclick: async () => { await api(`/api/accounts/${platform}`, { method: 'DELETE' }); loadAccounts(); } }, 'Disconnect') : null);
+  const conns = (provider) => a.connections.filter((c) => c.provider === provider);
+  const remove = (c) => el('button', { class: 'btn small danger', onclick: async (e) => {
+    const b = e.currentTarget;
+    if (b.dataset.armed !== '1') { b.dataset.armed = '1'; b.textContent = 'Click again to remove'; setTimeout(() => { b.dataset.armed = ''; b.textContent = 'Remove'; }, 4000); return; }
+    await api(`/api/connections/${c.id}`, { method: 'DELETE' }); loadAccounts();
+  } }, 'Remove');
+  const connectBtn = (provider, any, label) => el('a', {
+    class: `btn ${any ? '' : 'primary'}`, href: `/auth/${provider}/start`,
+    style: 'text-decoration:none' + (a.configured[provider] ? '' : ';pointer-events:none;opacity:.5'),
+  }, label);
+  const statusLine = (provider) => (a.configured[provider]
+    ? (conns(provider).length ? null : el('div', { class: 'state off' }, '○ No accounts connected yet'))
+    : el('div', { class: 'state need' }, '○ App keys not added yet (see the setup guide)'));
+  const acctRow = (dotClasses, title, sub, c) => el('div', { class: 'acct-row' },
+    el('span', { class: 'dots' }, dotClasses.map((d) => el('span', { class: `dot ${d}` }))),
+    el('div', { class: 'grow' }, el('div', {}, title), sub ? el('div', { class: 'small' }, sub) : null),
+    c ? remove(c) : null);
 
+  const metaRows = [];
+  for (const c of conns('meta')) {
+    for (const p of c.pages || []) {
+      metaRows.push(acctRow(p.instagram ? ['facebook', 'instagram'] : ['facebook'], p.name,
+        p.instagram ? `Facebook Page + Instagram @${p.instagram}` : 'Facebook Page only (no Instagram linked)', null));
+    }
+    metaRows.push(el('div', { class: 'small', style: 'display:flex;gap:8px;align-items:center;justify-content:space-between' },
+      `Connected through ${c.name || 'your Facebook login'}`, remove(c)));
+  }
   const metaCard = el('div', { class: 'card' },
     el('h3', {}, el('span', { class: 'dot instagram' }), el('span', { class: 'dot facebook' }), 'Instagram + Facebook'),
-    stateLine(a.meta.configured, a.meta.connected, a.meta.connected ? [a.meta.facebook, a.meta.instagram ? `@${a.meta.instagram}` : 'no Instagram linked'].filter(Boolean).join(' · ') : ''),
-    a.meta.pages.length > 1 ? el('div', { class: 'field' }, el('label', {}, 'Post to this Page'),
-      el('select', {
-        onchange: async (e) => { await api('/api/accounts/meta/page', { method: 'POST', body: { pageId: e.target.value } }); loadAccounts(); },
-      }, a.meta.pages.map((p) => el('option', { value: p.id, selected: p.id === a.meta.selectedPageId }, `${p.name}${p.instagram ? ` (@${p.instagram})` : ''}`)))) : null,
-    el('p', { class: 'small' }, 'One Meta app covers both. Your Instagram must be a Creator or Business account linked to your Facebook Page.'),
+    statusLine('meta'), ...metaRows,
+    el('p', { class: 'small' }, 'One Meta app covers every Page and Instagram you manage. To add or remove brands, press the button and tick the Pages and Instagram accounts you want on Facebook\'s screen. Each Instagram must be a Creator or Business account linked to its Page.'),
     copyRow('Redirect URL to paste in your Meta app', a.redirectUris.meta),
-    actions('meta', a.meta.configured, a.meta.connected));
+    el('div', {}, connectBtn('meta', conns('meta').length, conns('meta').length ? 'Update Pages and Instagrams' : 'Connect')));
   const ttCard = el('div', { class: 'card' },
     el('h3', {}, el('span', { class: 'dot tiktok' }), 'TikTok'),
-    stateLine(a.tiktok.configured, a.tiktok.connected, a.tiktok.name),
-    el('p', { class: 'small' }, 'Until TikTok approves your app, direct posts are only visible to you. Use "Send to TikTok inbox" in the post to finish and post publicly from the TikTok app.'),
+    statusLine('tiktok'), ...conns('tiktok').map((c) => acctRow(['tiktok'], c.name, null, c)),
+    el('p', { class: 'small' }, 'To add another TikTok account, log in to that account on TikTok\'s screen. Until TikTok approves your app, direct posts are only visible to you; use "Send to TikTok inbox" in the post to finish posting in the TikTok app.'),
     copyRow('Redirect URL to paste in your TikTok app', a.redirectUris.tiktok),
-    actions('tiktok', a.tiktok.configured, a.tiktok.connected));
+    el('div', {}, connectBtn('tiktok', conns('tiktok').length, conns('tiktok').length ? 'Connect another TikTok' : 'Connect')));
   const ytCard = el('div', { class: 'card' },
     el('h3', {}, el('span', { class: 'dot youtube' }), 'YouTube'),
-    stateLine(a.youtube.configured, a.youtube.connected, a.youtube.name),
-    el('p', { class: 'small' }, 'Vertical videos up to 3 minutes post as Shorts. Until Google verifies your app, uploads are set to private and you make them public in YouTube Studio.'),
+    statusLine('youtube'), ...conns('youtube').map((c) => acctRow(['youtube'], c.name, null, c)),
+    el('p', { class: 'small' }, 'Pick the channel on Google\'s screen; connect again to add another channel. Vertical videos up to 3 minutes post as Shorts. Until Google verifies your app, uploads are private and you make them public in YouTube Studio.'),
     copyRow('Redirect URL to paste in Google Cloud', a.redirectUris.youtube),
-    actions('youtube', a.youtube.configured, a.youtube.connected));
+    el('div', {}, connectBtn('youtube', conns('youtube').length, conns('youtube').length ? 'Connect another channel' : 'Connect')));
   $('#acctGrid').replaceChildren(metaCard, ttCard, ytCard);
 }
-const isConnected = (platformKey) => {
-  const a = state.accounts; if (!a) return false;
-  const acct = PLATFORMS.find((p) => p.key === platformKey).acct;
-  if (acct === 'meta') return a.meta.connected && (platformKey === 'facebook' || !!a.meta.instagram);
-  return a[acct].connected;
-};
+const destinations = () => state.accounts?.destinations || [];
+const destByKey = (k) => destinations().find((d) => d.key === k);
+const isConnected = (platformKey) => destinations().some((d) => d.platform === platformKey);
+// Platforms of the accounts ticked in the composer, in a fixed order.
+const selPlatforms = () => PLATFORMS.map((p) => p.key).filter((k) => [...C.dests].some((d) => d.split(':')[0] === k));
 
 // ---------- composer ----------
 const C = {};
@@ -212,7 +228,7 @@ function defaultOptions() {
 
 async function openComposer(postId = null, at = null) {
   if (!state.accounts) state.accounts = await api('/api/accounts').catch(() => null);
-  Object.assign(C, { postId, post: null, media: null, thumb: null, platforms: new Set(), custom: {}, options: defaultOptions(), tab: null, tiktokInfo: null, uploading: false, readOnly: false });
+  Object.assign(C, { postId, post: null, media: null, thumb: null, dests: new Set(), custom: {}, options: defaultOptions(), tab: null, tiktokInfo: null, tiktokKey: null, uploading: false, readOnly: false });
   $('#mainCaption').value = '';
   $('#note').value = '';
   $('#when').value = at ? toLocalInput(at) : '';
@@ -232,7 +248,8 @@ async function openComposer(postId = null, at = null) {
     const main = caps.sort((a, b) => caps.filter((c) => c === b).length - caps.filter((c) => c === a).length)[0] || '';
     $('#mainCaption').value = main;
     for (const t of p.targets) {
-      C.platforms.add(t.platform);
+      const key = t.account_key || destinations().find((d) => d.platform === t.platform)?.key || `${t.platform}:none`;
+      C.dests.add(key);
       if ((t.caption || '') !== main) C.custom[t.platform] = t.caption || '';
       C.options[t.platform] = { ...C.options[t.platform], ...t.options };
     }
@@ -241,11 +258,14 @@ async function openComposer(postId = null, at = null) {
     $('#cTitle').textContent = C.readOnly ? 'Post' : 'Edit post';
     renderResults(p);
   } else {
-    for (const p of PLATFORMS) if (isConnected(p.key)) C.platforms.add(p.key);
+    // Start with the accounts used last time (handy when you post for one brand at a time).
+    let last = [];
+    try { last = JSON.parse(localStorage.getItem('lastDests') || '[]'); } catch { /* */ }
+    for (const k of last) if (destByKey(k)) C.dests.add(k);
     $('#cStatus').textContent = '';
     $('#cTitle').textContent = 'New post';
   }
-  C.tab = [...C.platforms][0] || null;
+  C.tab = selPlatforms()[0] || null;
   $('#editArea').classList.toggle('hidden', C.readOnly);
   for (const id of ['#cDraft', '#cNow', '#cSchedule']) $(id).classList.toggle('hidden', C.readOnly);
   $('#cDelete').classList.toggle('hidden', !postId);
@@ -255,7 +275,7 @@ async function openComposer(postId = null, at = null) {
   $('#thumbBox').classList.toggle('hidden', C.readOnly && !C.thumb);
   renderPlatforms();
   $('#composer').classList.remove('hidden');
-  if (C.platforms.has('tiktok')) loadTikTokInfo();
+  if (selPlatforms().includes('tiktok')) loadTikTokInfo();
 }
 function closeComposer() {
   $('#composer').classList.add('hidden');
@@ -274,13 +294,13 @@ function renderResults(p) {
     box.append(el('div', { class: 'result' },
       el('span', { class: `dot ${t.platform}`, style: 'margin-top:7px' }),
       el('div', { class: 'grow' },
-        el('div', {}, el('strong', {}, PNAME[t.platform]), ' · ', { pending: 'Waiting', publishing: 'Posting…', published: 'Posted', failed: 'Failed' }[t.status]),
+        el('div', {}, el('strong', {}, PNAME[t.platform]), t.account_label ? ` ${t.account_label}` : '', ' · ', { pending: 'Waiting', publishing: 'Posting…', published: 'Posted', failed: 'Failed' }[t.status]),
         t.remote_url ? el('div', {}, el('a', { href: t.remote_url, target: '_blank', rel: 'noopener' }, 'Open post ↗')) : null,
         t.error ? el('div', { class: 'err' }, t.error) : null,
         t.note ? el('div', { class: 'note' }, t.note) : null),
       canRetry ? el('button', { class: 'btn small', onclick: async () => {
         await api(`/api/posts/${p.id}/targets/${t.id}/retry`, { method: 'POST', body: {} });
-        toast(`Retrying ${PNAME[t.platform]}`);
+        toast(`Retrying ${PNAME[t.platform]}${t.account_label ? ` ${t.account_label}` : ''}`);
         pollOpenPost();
       } }, 'Retry') : null));
   }
@@ -372,24 +392,41 @@ $('#thumbFile').addEventListener('change', async (e) => {
 
 // platforms + per-platform panels
 function renderPlatforms() {
-  $('#plats').replaceChildren(...PLATFORMS.map((p) => el('span', {
-    class: `plat${C.platforms.has(p.key) ? ' on' : ''}`,
-    onclick: () => {
-      if (C.platforms.has(p.key)) C.platforms.delete(p.key); else C.platforms.add(p.key);
-      if (!C.platforms.has(C.tab)) C.tab = [...C.platforms][0] || null;
-      if (p.key === 'tiktok' && C.platforms.has('tiktok')) loadTikTokInfo();
-      renderPlatforms();
-    },
-  }, el('span', { class: `dot ${p.key}` }), p.name, isConnected(p.key) ? null : el('span', { class: 'warn' }, 'not connected'))));
-  $('#ptabs').replaceChildren(...[...C.platforms].sort((a, b) => PLATFORMS.findIndex((p) => p.key === a) - PLATFORMS.findIndex((p) => p.key === b))
-    .map((k) => el('button', { class: C.tab === k ? 'active' : '', onclick: () => { C.tab = k; renderPlatforms(); } }, el('span', { class: `dot ${k}` }), PNAME[k])));
+  const chips = [];
+  for (const p of PLATFORMS) {
+    const ds = destinations().filter((d) => d.platform === p.key);
+    if (!ds.length) {
+      chips.push(el('span', { class: 'plat off', title: 'Connect it on the Accounts tab' }, el('span', { class: `dot ${p.key}` }), p.name, el('span', { class: 'warn' }, 'not connected')));
+      continue;
+    }
+    for (const d of ds) {
+      chips.push(el('span', {
+        class: `plat${C.dests.has(d.key) ? ' on' : ''}`,
+        onclick: () => {
+          if (C.dests.has(d.key)) C.dests.delete(d.key); else C.dests.add(d.key);
+          if (!selPlatforms().includes(C.tab)) C.tab = selPlatforms()[0] || null;
+          if (p.key === 'tiktok') loadTikTokInfo();
+          renderPlatforms();
+        },
+      }, el('span', { class: `dot ${p.key}` }), `${p.name} · ${d.label}`));
+    }
+  }
+  // Accounts on an old post that have since been disconnected.
+  for (const k of C.dests) {
+    if (!destByKey(k)) chips.push(el('span', { class: 'plat on', onclick: () => { C.dests.delete(k); renderPlatforms(); } },
+      el('span', { class: `dot ${k.split(':')[0]}` }), `${PNAME[k.split(':')[0]]} · disconnected (click to remove)`));
+  }
+  $('#plats').replaceChildren(...chips);
+  const tabs = selPlatforms();
+  $('#ptabs').replaceChildren(...tabs.map((k) => el('button', { class: C.tab === k ? 'active' : '', onclick: () => { C.tab = k; renderPlatforms(); } },
+    el('span', { class: `dot ${k}` }), PNAME[k])));
   renderPanel();
   updateCount();
 }
 function captionFor(k) { return C.custom[k] !== undefined ? C.custom[k] : $('#mainCaption').value; }
 function updateCount() {
   const v = $('#mainCaption').value;
-  const limits = [...C.platforms].filter((k) => C.custom[k] === undefined).map((k) => PLATFORMS.find((p) => p.key === k).limit);
+  const limits = selPlatforms().filter((k) => C.custom[k] === undefined).map((k) => PLATFORMS.find((p) => p.key === k).limit);
   const lim = limits.length ? Math.min(...limits) : 2200;
   const c = $('#mainCount'); c.textContent = `${v.length} / ${lim}`; c.classList.toggle('over', v.length > lim);
 }
@@ -402,6 +439,8 @@ function renderPanel() {
   const limit = PLATFORMS.find((p) => p.key === k).limit;
   const own = C.custom[k] !== undefined;
   const kids = [];
+  const nAcc = [...C.dests].filter((d) => d.startsWith(`${k}:`)).length;
+  if (nAcc > 1) kids.push(el('p', { class: 'small' }, `These ${PNAME[k]} settings apply to all ${nAcc} ${PNAME[k]} accounts you ticked.`));
   const text = (label, key, ph, max) => el('div', { class: 'field' }, el('label', {}, label),
     el('input', { type: 'text', value: o[key] || '', placeholder: ph || '', maxlength: max, oninput: (e) => { o[key] = e.target.value; } }));
   if (k === 'youtube') {
@@ -447,8 +486,11 @@ function renderPanel() {
 }
 
 async function loadTikTokInfo() {
-  if (C.tiktokInfo || !isConnected('tiktok')) return;
-  try { C.tiktokInfo = await api('/api/tiktok/creator'); } catch (e) { C.tiktokInfo = { error: e.message }; }
+  const key = [...C.dests].find((d) => d.startsWith('tiktok:') && destByKey(d));
+  if (!key) { C.tiktokInfo = null; C.tiktokKey = null; return; }
+  if (key === C.tiktokKey && C.tiktokInfo) return;
+  C.tiktokKey = key;
+  try { C.tiktokInfo = await api(`/api/tiktok/creator?key=${encodeURIComponent(key)}`); } catch (e) { C.tiktokInfo = { error: e.message }; }
   if (C.tab === 'tiktok') renderPanel();
 }
 function tiktokPanel(o, check) {
@@ -508,11 +550,15 @@ function tiktokPanel(o, check) {
 
 // save
 function collect() {
-  const targets = [...C.platforms].map((k) => {
+  if (!C.dests.size) throw new Error('Tick at least one account to post to.');
+  const targets = [...C.dests].map((key) => {
+    const k = key.split(':')[0];
+    if (!destByKey(key)) throw new Error(`A ${PNAME[k]} account on this post is disconnected. Click it to remove it, or reconnect it.`);
     const o = { ...C.options[k] };
     if (k === 'tiktok' && o.disclose && !o.yourBrand && !o.brandedContent) throw new Error('TikTok: pick "Your brand" or "Branded content", or untick the promotion box.');
-    return { platform: k, caption: captionFor(k), options: o };
+    return { platform: k, accountKey: key, caption: captionFor(k), options: o };
   });
+  localStorage.setItem('lastDests', JSON.stringify([...C.dests]));
   return { mediaId: C.media?.id || null, thumbId: C.thumb?.id || null, note: $('#note').value.trim() || null, targets };
 }
 async function save(mode) {

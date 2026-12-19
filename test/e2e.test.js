@@ -23,7 +23,7 @@ test('schedules and posts to Instagram, Facebook, TikTok and YouTube', async (t)
   });
   const { app } = require('../src/server');
   const scheduler = require('../src/scheduler');
-  const { saveAccount, getAccount } = require('../src/db');
+  const { upsertConnection, listConnections } = require('../src/db');
   const server = await new Promise((r) => { const s = app.listen(0, '127.0.0.1', () => r(s)); });
   const url = `http://127.0.0.1:${server.address().port}`;
   t.after(() => { server.close(); fakeServer.close(); scheduler.stop(); });
@@ -42,12 +42,18 @@ test('schedules and posts to Instagram, Facebook, TikTok and YouTube', async (t)
   };
 
   // Pretend accounts are connected (OAuth itself needs real platforms). Tokens are expired to test refresh.
-  saveAccount('meta', { userName: 'Cindy', pages: [{ id: 'page1', name: 'Only Cityy', token: 'page-token', ig: { id: 'ig1', username: 'onlycityy' } }], selectedPageId: 'page1' });
-  saveAccount('tiktok', { accessToken: 'tt-old', refreshToken: 'tt-r', expiresAt: Date.now() - 1000, refreshExpiresAt: Date.now() + 1e9, displayName: 'Cityy' });
-  saveAccount('youtube', { accessToken: 'yt-old', refreshToken: 'yt-r', expiresAt: Date.now() - 1000, channelTitle: 'Only Cityy' });
+  // Two brands on one Facebook login, plus one TikTok and one YouTube.
+  upsertConnection('meta', 'fbuser1', 'Cindy', { userToken: 'u', pages: [
+    { id: 'page1', name: 'Only Cityy', token: 'page-token', ig: { id: 'ig1', username: 'onlycityy' } },
+    { id: 'page2', name: 'KARAT', token: 'page-token-2', ig: { id: 'ig2', username: 'karat' } },
+  ] });
+  const ttId = upsertConnection('tiktok', 'o1', 'Cityy', { accessToken: 'tt-old', refreshToken: 'tt-r', expiresAt: Date.now() - 1000, refreshExpiresAt: Date.now() + 1e9 });
+  const ytId = upsertConnection('youtube', 'ch1', 'Only Cityy', { accessToken: 'yt-old', refreshToken: 'yt-r', expiresAt: Date.now() - 1000 });
+  assert.strictEqual(upsertConnection('youtube', 'ch1', 'Only Cityy', { accessToken: 'yt-old', refreshToken: 'yt-r', expiresAt: Date.now() - 1000 }), ytId, 'reconnecting updates instead of duplicating');
 
   const acc = await call('/api/accounts');
-  assert.strictEqual(acc.body.meta.instagram, 'onlycityy');
+  assert.deepStrictEqual(acc.body.destinations.map((d) => d.key).sort(),
+    ['facebook:page1', 'facebook:page2', 'instagram:ig1', 'instagram:ig2', `tiktok:${ttId}`, `youtube:${ytId}`].sort());
   assert.strictEqual(acc.body.redirectUris.tiktok, 'https://desk.example.com/auth/tiktok/callback');
   assert.ok(!JSON.stringify(acc.body).includes('page-token'), 'tokens never reach the browser');
 
@@ -70,14 +76,15 @@ test('schedules and posts to Instagram, Facebook, TikTok and YouTube', async (t)
   assert.strictEqual((await call('/api/media', { method: 'POST', body: big })).status, 400, 'thumbnails over 2 MB are refused');
 
   const targets = [
-    { platform: 'instagram', caption: 'Before 2027 #women', options: { shareToFeed: true } },
-    { platform: 'facebook', caption: 'Before 2027 #women', options: {} },
-    { platform: 'tiktok', caption: 'tt caption', options: { mode: 'direct', privacy: 'PUBLIC_TO_EVERYONE' } },
-    { platform: 'youtube', caption: 'yt description', options: { title: 'Before 2027 #Shorts', privacy: 'public', madeForKids: false } },
+    { platform: 'instagram', accountKey: 'instagram:ig1', caption: 'Before 2027 #women', options: { shareToFeed: true } },
+    { platform: 'instagram', accountKey: 'instagram:ig2', caption: 'Before 2027 #women', options: { shareToFeed: true } },
+    { platform: 'facebook', accountKey: 'facebook:page1', caption: 'Before 2027 #women', options: {} },
+    { platform: 'tiktok', accountKey: `tiktok:${ttId}`, caption: 'tt caption', options: { mode: 'direct', privacy: 'PUBLIC_TO_EVERYONE' } },
+    { platform: 'youtube', accountKey: `youtube:${ytId}`, caption: 'yt description', options: { title: 'Before 2027 #Shorts', privacy: 'public', madeForKids: false } },
   ];
 
   // Validation
-  let bad = await call('/api/posts', { method: 'POST', json: { mediaId: up.body.id, scheduledAt: new Date(Date.now() + 60000).toISOString(), targets: [{ platform: 'tiktok', caption: 'x', options: { mode: 'direct' } }] } });
+  let bad = await call('/api/posts', { method: 'POST', json: { mediaId: up.body.id, scheduledAt: new Date(Date.now() + 60000).toISOString(), targets: [{ platform: 'tiktok', accountKey: `tiktok:${ttId}`, caption: 'x', options: { mode: 'direct' } }] } });
   assert.strictEqual(bad.status, 400);
   assert.match(bad.body.error, /TikTok/);
   bad = await call('/api/posts', { method: 'POST', json: { scheduledAt: new Date().toISOString(), targets } });
@@ -103,6 +110,10 @@ test('schedules and posts to Instagram, Facebook, TikTok and YouTube', async (t)
     await sleep(100);
   }
   const byP = Object.fromEntries(post.targets.map((x) => [x.platform, x]));
+  const igTargets = post.targets.filter((x) => x.platform === 'instagram');
+  assert.deepStrictEqual(igTargets.map((x) => [x.status, x.account_label]).sort(), [['published', '@karat'], ['published', '@onlycityy']], 'both Instagram accounts posted');
+  assert.deepStrictEqual(fake.state.calls.filter((c) => /media_publish$/.test(c)).sort(), [`POST /graph/v27.0/ig1/media_publish`, `POST /graph/v27.0/ig2/media_publish`]);
+  assert.ok(fake.state.igAuths.has('Bearer page-token') && fake.state.igAuths.has('Bearer page-token-2'), 'each brand used its own Page token');
   assert.strictEqual(post.status, 'partial', JSON.stringify(post.targets.map((x) => [x.platform, x.status, x.error])));
   assert.strictEqual(byP.facebook.status, 'failed');
   assert.match(byP.facebook.error, /Fake Facebook hiccup/);
@@ -133,7 +144,10 @@ test('schedules and posts to Instagram, Facebook, TikTok and YouTube', async (t)
   assert.strictEqual(fake.state.lastBodies.ytMeta.snippet.title, 'Before 2027 #Shorts');
   assert.strictEqual(fake.state.lastBodies.ytMeta.status.selfDeclaredMadeForKids, false);
   assert.ok(fake.state.ttRefreshed && fake.state.ytRefreshed, 'expired tokens were refreshed');
-  assert.strictEqual(getAccount('tiktok').accessToken, 'tt-new', 'refreshed token saved');
+  assert.strictEqual(listConnections('tiktok')[0].data.accessToken, 'tt-new', 'refreshed token saved');
+  // An account that's disconnected can't be scheduled.
+  const gone = await call('/api/posts', { method: 'POST', json: { mediaId: up.body.id, scheduledAt: new Date(Date.now() + 60000).toISOString(), targets: [{ platform: 'instagram', accountKey: 'instagram:nope' }] } });
+  assert.strictEqual(gone.status, 400);
 
   // Editing is blocked once something has gone out.
   const edit = await call(`/api/posts/${post.id}`, { method: 'PUT', json: { mediaId: up.body.id, targets } });

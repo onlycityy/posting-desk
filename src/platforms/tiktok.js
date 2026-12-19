@@ -14,6 +14,7 @@ function authUrl(state, redirectUri) {
   u.searchParams.set('response_type', 'code');
   u.searchParams.set('redirect_uri', redirectUri);
   u.searchParams.set('state', state);
+  u.searchParams.set('disable_auto_auth', '1'); // always show the account picker, so a second account can be added
   return u.toString();
 }
 
@@ -43,7 +44,7 @@ async function handleCallback(code, redirectUri) {
     });
     acct.displayName = info.data?.user?.display_name;
   } catch { /* name is optional */ }
-  return acct;
+  return { externalId: acct.openId, name: acct.displayName || 'TikTok account', data: acct };
 }
 
 // Returns a fresh access token, refreshing it if needed. Calls save() with the updated account.

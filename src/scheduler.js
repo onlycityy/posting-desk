@@ -2,12 +2,11 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const config = require('./config');
-const { db, now, getAccount, saveAccount, getPost, refreshPostStatus } = require('./db');
+const { db, now, getConnection, saveConnectionData, listDestinations, getPost, refreshPostStatus } = require('./db');
 const meta = require('./platforms/meta');
 const tiktok = require('./platforms/tiktok');
 const youtube = require('./platforms/youtube');
 
-const ACCOUNT_FOR = { instagram: 'meta', facebook: 'meta', tiktok: 'tiktok', youtube: 'youtube' };
 const PUBLISHERS = {
   instagram: meta.publishInstagram,
   facebook: meta.publishFacebook,
@@ -22,7 +21,6 @@ const emit = (evt) => { for (const fn of listeners) { try { fn(evt); } catch { /
 
 async function publishTarget(post, target) {
   const platform = target.platform;
-  const accountKey = ACCOUNT_FOR[platform];
   const log = (msg) => {
     db.prepare('UPDATE targets SET note = ? WHERE id = ?').run(msg, target.id);
     emit({ type: 'progress', postId: post.id, targetId: target.id, platform, message: msg });
@@ -32,8 +30,11 @@ async function publishTarget(post, target) {
   try {
     if (!post.media) throw new Error('This post has no video attached.');
     if (post.media.deleted_at) throw new Error('The video was already removed to save space. Upload it again in a new post.');
-    const account = getAccount(accountKey);
-    if (!account) throw new Error(`${platform === 'instagram' || platform === 'facebook' ? 'Facebook/Instagram' : platform} is not connected. Connect it on the Accounts tab.`);
+    // Older posts saved before multiple accounts have no account_key: use the first account for that platform.
+    const dest = listDestinations().find((d) => (target.account_key ? d.key === target.account_key : d.platform === platform));
+    if (!dest) throw new Error('That account is no longer connected. Reconnect it on the Accounts tab, then press Retry.');
+    const conn = getConnection(dest.connectionId);
+    const page = dest.pageId ? conn.data.pages.find((p) => p.id === dest.pageId) : null;
     const media = { ...post.media, path: path.join(config.dataDir, 'uploads', post.media.filename) };
     let thumb = null;
     if (post.thumb_id) {
@@ -44,8 +45,9 @@ async function publishTarget(post, target) {
       }
     }
     const result = await PUBLISHERS[platform]({
-      account,
-      saveAccount: (a) => saveAccount(accountKey, a),
+      page,
+      account: conn.data,
+      saveAccount: (a) => saveConnectionData(conn.id, a),
       media,
       thumb,
       caption: target.caption,

@@ -17,6 +17,15 @@ CREATE TABLE IF NOT EXISTS accounts (
   data TEXT NOT NULL,                -- JSON: tokens and account names
   connected_at TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS connections (
+  id TEXT PRIMARY KEY,
+  provider TEXT NOT NULL,            -- meta | tiktok | youtube
+  external_id TEXT NOT NULL,         -- Facebook user id, TikTok open_id, YouTube channel id
+  name TEXT,
+  data TEXT NOT NULL,                -- JSON: tokens (and Pages for Meta)
+  connected_at TEXT NOT NULL,
+  UNIQUE (provider, external_id)
+);
 CREATE TABLE IF NOT EXISTS media (
   id TEXT PRIMARY KEY,
   filename TEXT NOT NULL,
@@ -41,6 +50,7 @@ CREATE TABLE IF NOT EXISTS targets (
   id TEXT PRIMARY KEY,
   post_id TEXT NOT NULL REFERENCES posts(id) ON DELETE CASCADE,
   platform TEXT NOT NULL,            -- instagram | facebook | tiktok | youtube
+  account_key TEXT,                  -- which account, e.g. instagram:1784..., tiktok:<connection id>
   caption TEXT,
   options TEXT,                      -- JSON
   status TEXT NOT NULL,              -- pending | publishing | published | failed
@@ -55,7 +65,7 @@ CREATE INDEX IF NOT EXISTS posts_due ON posts(status, scheduled_at);
 `);
 
 // Upgrades for databases made by earlier versions.
-for (const [table, col, type] of [['media', 'public_token', 'TEXT'], ['posts', 'thumb_id', 'TEXT']]) {
+for (const [table, col, type] of [['media', 'public_token', 'TEXT'], ['posts', 'thumb_id', 'TEXT'], ['targets', 'account_key', 'TEXT']]) {
   const cols = db.prepare(`PRAGMA table_info(${table})`).all().map((c) => c.name);
   if (!cols.includes(col)) db.exec(`ALTER TABLE ${table} ADD COLUMN ${col} ${type}`);
 }
@@ -72,17 +82,61 @@ function setting(key, fallback) {
   return v;
 }
 
-function getAccount(platform) {
-  const row = db.prepare('SELECT data, connected_at FROM accounts WHERE platform = ?').get(platform);
-  return row ? { ...JSON.parse(row.data), connectedAt: row.connected_at } : null;
+// ---------- connected accounts ----------
+function listConnections(provider) {
+  const rows = provider
+    ? db.prepare('SELECT * FROM connections WHERE provider = ? ORDER BY connected_at').all(provider)
+    : db.prepare('SELECT * FROM connections ORDER BY provider, connected_at').all();
+  return rows.map((r) => ({ ...r, data: JSON.parse(r.data) }));
 }
-function saveAccount(platform, data) {
-  const { connectedAt, ...rest } = data;
-  db.prepare(`INSERT INTO accounts (platform, data, connected_at) VALUES (?, ?, ?)
-    ON CONFLICT(platform) DO UPDATE SET data = excluded.data`).run(platform, JSON.stringify(rest), connectedAt || now());
+function getConnection(connId) {
+  const r = db.prepare('SELECT * FROM connections WHERE id = ?').get(connId);
+  return r ? { ...r, data: JSON.parse(r.data) } : null;
 }
-function removeAccount(platform) {
-  db.prepare('DELETE FROM accounts WHERE platform = ?').run(platform);
+// Insert or update (reconnecting the same account refreshes it instead of adding a duplicate).
+function upsertConnection(provider, externalId, name, data) {
+  const existing = db.prepare('SELECT id FROM connections WHERE provider = ? AND external_id = ?').get(provider, String(externalId));
+  if (existing) {
+    db.prepare('UPDATE connections SET name = ?, data = ?, connected_at = ? WHERE id = ?').run(name, JSON.stringify(data), now(), existing.id);
+    return existing.id;
+  }
+  const cid = id();
+  db.prepare('INSERT INTO connections (id, provider, external_id, name, data, connected_at) VALUES (?, ?, ?, ?, ?, ?)')
+    .run(cid, provider, String(externalId), name, JSON.stringify(data), now());
+  return cid;
+}
+function saveConnectionData(connId, data) {
+  db.prepare('UPDATE connections SET data = ? WHERE id = ?').run(JSON.stringify(data), connId);
+}
+function removeConnection(connId) {
+  db.prepare('DELETE FROM connections WHERE id = ?').run(connId);
+}
+
+// Every place a post can go: one per Instagram account, Facebook Page, TikTok account and YouTube channel.
+function listDestinations() {
+  const out = [];
+  const seen = new Set();
+  for (const c of listConnections()) {
+    if (c.provider === 'meta') {
+      for (const p of c.data.pages || []) {
+        if (p.ig && !seen.has(`instagram:${p.ig.id}`)) {
+          seen.add(`instagram:${p.ig.id}`);
+          out.push({ key: `instagram:${p.ig.id}`, platform: 'instagram', label: `@${p.ig.username}`, connectionId: c.id, pageId: p.id });
+        }
+        if (!seen.has(`facebook:${p.id}`)) {
+          seen.add(`facebook:${p.id}`);
+          out.push({ key: `facebook:${p.id}`, platform: 'facebook', label: p.name, connectionId: c.id, pageId: p.id });
+        }
+      }
+    } else {
+      const platform = c.provider;
+      out.push({ key: `${platform}:${c.id}`, platform, label: c.name || platform, connectionId: c.id });
+    }
+  }
+  return out;
+}
+function findDestination(key) {
+  return listDestinations().find((d) => d.key === key) || null;
 }
 
 function hydrateTarget(t) {
@@ -91,7 +145,9 @@ function hydrateTarget(t) {
 function getPost(postId) {
   const post = db.prepare('SELECT * FROM posts WHERE id = ?').get(postId);
   if (!post) return null;
-  post.targets = db.prepare('SELECT * FROM targets WHERE post_id = ? ORDER BY platform').all(postId).map(hydrateTarget);
+  const labels = new Map(listDestinations().map((d) => [d.key, d.label]));
+  post.targets = db.prepare('SELECT * FROM targets WHERE post_id = ? ORDER BY platform, account_key').all(postId).map(hydrateTarget)
+    .map((t) => ({ ...t, account_label: (t.account_key && labels.get(t.account_key)) || null }));
   post.media = post.media_id ? db.prepare('SELECT * FROM media WHERE id = ?').get(post.media_id) : null;
   post.thumb = post.thumb_id ? db.prepare('SELECT id, original_name, mime, size, deleted_at FROM media WHERE id = ?').get(post.thumb_id) : null;
   if (post.media) delete post.media.public_token;
@@ -124,4 +180,4 @@ function refreshPostStatus(postId) {
   return status;
 }
 
-module.exports = { db, now, id, setting, getAccount, saveAccount, removeAccount, getPost, listPosts, refreshPostStatus };
+module.exports = { db, now, id, setting, listConnections, getConnection, upsertConnection, saveConnectionData, removeConnection, listDestinations, findDestination, getPost, listPosts, refreshPostStatus };

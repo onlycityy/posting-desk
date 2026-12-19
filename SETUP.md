@@ -48,7 +48,7 @@ You'll add the app keys from Part 2 to these same Variables as you go. Railway r
 
 You don't need Meta's App Review: since you're an admin of the app, the permissions work for your own accounts.
 
-**Connect:** in Posting Desk, Accounts → Instagram + Facebook → **Connect**. On Facebook's screen, tick your Page **and** its Instagram account. If you manage more than one Page, choose which one to post to on the Accounts card.
+**Connect:** in Posting Desk, Accounts → Instagram + Facebook → **Connect**. On Facebook's screen, tick **every** Page and Instagram account you want to post to (for example OnlyCityy and KARAT). Each one shows up on the Accounts card. To add a brand later, press **Update Pages and Instagrams** and tick it.
 
 **Limits:** Facebook allows 30 API posts a day per Page, and Instagram 100. Facebook Reels must be 3 to 90 seconds; Instagram Reels up to 15 minutes.
 
@@ -87,7 +87,8 @@ You don't need Meta's App Review: since you're an admin of the app, the permissi
 
 ## Part 3. Using it
 
-- **New post:** drop in a video, write your caption, and pick the platforms. Each platform has its own tab for a different caption and its own settings (YouTube title and "made for kids", TikTok privacy, Instagram grid option).
+- **More than one brand:** connect as many accounts as you like. In each post, tick exactly which accounts it goes to (e.g. Instagram · @onlycityy and TikTok · Cityy). The app remembers what you ticked last time. To add another TikTok or YouTube channel, press **Connect another** and sign in to that account.
+- **New post:** drop in a video, write your caption, and tick the accounts. Each platform has its own tab (shared by all accounts on that platform) for a different caption and its own settings (YouTube title and "made for kids", TikTok privacy, Instagram grid option).
 - **Thumbnail:** add a JPG or PNG (under 2 MB, 1080×1920 is best) under the video. It's used on YouTube, Instagram and Facebook. TikTok's API can't take an uploaded image, so in the TikTok tab you pick a frame from the video instead. YouTube only allows custom thumbnails on verified channels (verify yours once at youtube.com/verify). If a platform refuses the thumbnail, the video still posts and the post shows a note.
 - **YouTube** has its own Title field in the YouTube tab; your caption becomes the description (or write a different one there).
 - **Schedule** posts at the time you pick (in your computer's time zone). **Post now** sends it straight away. **Save draft** keeps it without a time.

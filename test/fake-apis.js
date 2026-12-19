@@ -20,6 +20,7 @@ function createFakeApis() {
   // ---- Meta ----
   app.post(`/graph/${V}/:ig/media`, express.json(), (req, res) => {
     s.lastBodies.igContainer = { ...req.body, auth: req.headers.authorization };
+    (s.igAuths ||= new Set()).add(req.headers.authorization);
     res.json({ id: 'cont1', uri: 'https://rupload.facebook.com/ig-api-upload/x/cont1' });
   });
   app.post(`/rupload/ig-api-upload/${V}/:id`, async (req, res) => {
@@ -55,7 +56,7 @@ function createFakeApis() {
     });
   });
   app.get(`/graph/${V}/:id`, (req, res) => {
-    if (req.params.id === 'cont1') { s.igPolls += 1; return res.json({ status_code: s.igPolls < 2 ? 'IN_PROGRESS' : 'FINISHED' }); }
+    if (req.params.id === 'cont1') { s.igPolls += 1; return res.json({ status_code: s.igPolls < 3 ? 'IN_PROGRESS' : 'FINISHED' }); }
     if (req.params.id === 'igmedia1') return res.json({ permalink: 'https://www.instagram.com/reel/FAKE1/' });
     if (req.params.id === 'fbv1') return res.json({ status: { video_status: 'ready' } });
     res.status(404).json({ error: { message: 'unknown id' } });

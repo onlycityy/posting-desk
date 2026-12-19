@@ -13,7 +13,7 @@ function authUrl(state, redirectUri) {
   u.searchParams.set('response_type', 'code');
   u.searchParams.set('scope', SCOPES.join(' '));
   u.searchParams.set('access_type', 'offline');
-  u.searchParams.set('prompt', 'consent');
+  u.searchParams.set('prompt', 'consent select_account');
   u.searchParams.set('state', state);
   return u.toString();
 }
@@ -34,7 +34,7 @@ async function handleCallback(code, redirectUri) {
   if (!c) throw new PlatformError('That Google account has no YouTube channel.');
   acct.channelId = c.id;
   acct.channelTitle = c.snippet?.title;
-  return acct;
+  return { externalId: c.id, name: acct.channelTitle || 'YouTube channel', data: acct };
 }
 
 async function ensureToken(account, save) {

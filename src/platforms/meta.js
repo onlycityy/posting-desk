@@ -41,19 +41,11 @@ async function handleCallback(code, redirectUri) {
   if (!pages.length) {
     throw new PlatformError('Facebook connected, but no Pages came back. Make sure you ticked your Page (and its Instagram) on the permissions screen.');
   }
-  const selected = pages.find((p) => p.ig) || pages[0];
-  return { userId: me.id, userName: me.name, userToken, pages, selectedPageId: selected.id };
-}
-
-function selectedPage(account) {
-  const page = account?.pages?.find((p) => p.id === account.selectedPageId);
-  if (!page) throw new PlatformError('Facebook is not connected. Connect it on the Accounts tab.');
-  return page;
+  return { externalId: me.id, name: me.name, data: { userToken, pages } };
 }
 
 // ---------- Instagram Reels ----------
-async function publishInstagram({ account, media, thumb, caption, options = {}, log }) {
-  const page = selectedPage(account);
+async function publishInstagram({ page, media, thumb, caption, options = {}, log }) {
   if (!page.ig) throw new PlatformError(`The Page "${page.name}" has no Instagram professional account linked.`);
   const token = page.token;
   const auth = { Authorization: `Bearer ${token}` };
@@ -103,8 +95,7 @@ async function publishInstagram({ account, media, thumb, caption, options = {}, 
 }
 
 // ---------- Facebook Page Reels ----------
-async function publishFacebook({ account, media, thumb, caption, options = {}, log }) {
-  const page = selectedPage(account);
+async function publishFacebook({ page, media, thumb, caption, options = {}, log }) {
   const token = page.token;
 
   log('Starting Facebook upload');
