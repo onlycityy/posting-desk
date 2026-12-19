@@ -1,0 +1,21 @@
+{
+  "name": "posting-desk",
+  "version": "1.0.0",
+  "description": "Your own content scheduler for Instagram, Facebook, TikTok and YouTube",
+  "main": "src/server.js",
+  "directories": {
+    "test": "test"
+  },
+  "scripts": {
+    "start": "node src/server.js",
+    "test": "node --test test/e2e.test.js"
+  },
+  "dependencies": {
+    "express": "^4.22.3",
+    "multer": "^2.5.0"
+  },
+  "private": true,
+  "engines": {
+    "node": ">=22.13"
+  }
+}

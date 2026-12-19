@@ -1,0 +1,33 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Posting Desk · Log in</title>
+<link rel="stylesheet" href="/assets/style.css">
+<style>
+  .wrap { min-height: 100vh; display: flex; align-items: center; justify-content: center; padding: 20px; }
+  .box { background: var(--paper); border: 1px solid var(--line); border-radius: 18px; padding: 34px; width: min(380px, 100%); }
+  .box .brand { margin-bottom: 18px; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <form class="box" id="f">
+    <div class="brand">Posting <em>Desk</em></div>
+    <div class="field"><label for="pw">Password</label><input type="password" id="pw" autocomplete="current-password" autofocus required style="border:1px solid var(--line);border-radius:10px;padding:9px 11px"></div>
+    <div id="err" class="notice err hidden"></div>
+    <button class="btn primary" style="width:100%;justify-content:center">Log in</button>
+  </form>
+</div>
+<script>
+document.getElementById('f').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const r = await fetch('/api/login', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ password: document.getElementById('pw').value }) });
+  if (r.ok) { location.href = '/'; return; }
+  const d = await r.json().catch(() => ({}));
+  const el = document.getElementById('err'); el.textContent = d.error || 'Could not log in.'; el.classList.remove('hidden');
+});
+</script>
+</body>
+</html>

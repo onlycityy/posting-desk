@@ -1,0 +1,113 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Posting Desk</title>
+<link rel="stylesheet" href="/assets/style.css">
+</head>
+<body>
+<header class="top">
+  <div class="brand">Posting <em>Desk</em></div>
+  <nav class="tabs">
+    <button data-view="calendar" class="active">Calendar</button>
+    <button data-view="queue">Queue</button>
+    <button data-view="accounts">Accounts</button>
+  </nav>
+  <div class="spacer"></div>
+  <button class="btn primary" id="newPost">+ New post</button>
+  <button class="btn small" id="logout" title="Log out">Log out</button>
+</header>
+
+<main>
+  <div id="flash"></div>
+
+  <section id="view-calendar">
+    <div class="cal-head">
+      <h2 id="calTitle"></h2>
+      <div class="spacer"></div>
+      <button class="btn small" id="prevM">‹</button>
+      <button class="btn small" id="todayM">Today</button>
+      <button class="btn small" id="nextM">›</button>
+    </div>
+    <div class="cal-grid" id="calGrid"></div>
+    <div class="drafts">
+      <h2 style="font-size:26px">Drafts</h2>
+      <div class="list" id="draftList"></div>
+    </div>
+  </section>
+
+  <section id="view-queue" class="hidden">
+    <h2>Queue</h2>
+    <p class="sub">Everything coming up, then everything that already went out.</p>
+    <div class="list" id="queueList"></div>
+  </section>
+
+  <section id="view-accounts" class="hidden">
+    <h2>Accounts</h2>
+    <p class="sub">Connect each platform once. The setup guide explains how to make the developer app each one needs.</p>
+    <div class="acct-grid" id="acctGrid"></div>
+  </section>
+</main>
+
+<div class="overlay hidden" id="composer">
+  <div class="modal">
+    <div class="modal-head">
+      <h2 style="font-size:28px" id="cTitle">New post</h2>
+      <span class="status-pill" id="cStatus"></span>
+      <div class="spacer"></div>
+      <button class="btn small" id="cClose">Close</button>
+    </div>
+    <div class="modal-body">
+      <div>
+        <div class="drop" id="drop">
+          <div id="dropText">Drop your video here<br><span class="small">or click to choose (MP4 or MOV, vertical 9:16 works everywhere)</span></div>
+          <video id="preview" class="hidden" controls playsinline muted></video>
+        </div>
+        <input type="file" id="file" accept="video/*" class="hidden">
+        <div class="progress hidden" id="upProg"><div></div></div>
+        <div class="small" id="fileInfo" style="margin-top:6px"></div>
+        <button class="btn small hidden" id="replaceVideo" style="margin-top:8px">Replace video</button>
+      </div>
+      <div>
+        <div id="results"></div>
+        <div id="editArea">
+          <div class="lbl" style="margin-bottom:6px">Post to</div>
+          <div class="plats" id="plats"></div>
+
+          <div class="field">
+            <label for="mainCaption">Caption (used everywhere unless you change it for a platform)</label>
+            <textarea id="mainCaption" placeholder="Write your caption and hashtags…"></textarea>
+            <span class="counter" id="mainCount"></span>
+          </div>
+
+          <div class="ptabs" id="ptabs"></div>
+          <div id="ppanel"></div>
+
+          <div class="row2" style="margin-top:10px">
+            <div class="field">
+              <label for="when">When</label>
+              <input type="datetime-local" id="when">
+            </div>
+            <div class="field">
+              <label for="note">Private note (only you see this)</label>
+              <input type="text" id="note" placeholder="e.g. Before 2027 reel, v3">
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+    <div class="modal-foot">
+      <button class="btn danger" id="cDelete">Delete</button>
+      <div class="spacer"></div>
+      <span class="small" id="cMsg"></span>
+      <button class="btn" id="cDraft">Save draft</button>
+      <button class="btn" id="cNow">Post now</button>
+      <button class="btn primary" id="cSchedule">Schedule</button>
+    </div>
+  </div>
+</div>
+
+<script src="/assets/app.js"></script>
+</body>
+</html>
