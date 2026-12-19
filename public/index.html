@@ -68,6 +68,19 @@
         <div class="progress hidden" id="upProg"><div></div></div>
         <div class="small" id="fileInfo" style="margin-top:6px"></div>
         <button class="btn small hidden" id="replaceVideo" style="margin-top:8px">Replace video</button>
+
+        <div class="thumb-box" id="thumbBox">
+          <div class="lbl">Thumbnail</div>
+          <div class="thumb-row">
+            <img id="thumbImg" class="thumb-img hidden" alt="Thumbnail preview">
+            <div>
+              <button class="btn small" id="thumbAdd">Add thumbnail</button>
+              <button class="btn small danger hidden" id="thumbRemove">Remove</button>
+              <div class="small" id="thumbInfo" style="margin-top:6px">JPG or PNG under 2 MB, 1080×1920 works best. Used on YouTube, Instagram and Facebook. TikTok uses a frame from the video instead (pick it in the TikTok tab).</div>
+            </div>
+          </div>
+          <input type="file" id="thumbFile" accept="image/jpeg,image/png" class="hidden">
+        </div>
       </div>
       <div>
         <div id="results"></div>
@@ -76,7 +89,7 @@
           <div class="plats" id="plats"></div>
 
           <div class="field">
-            <label for="mainCaption">Caption (used everywhere unless you change it for a platform)</label>
+            <label for="mainCaption">Caption (used everywhere, and as the YouTube description, unless you change it for a platform)</label>
             <textarea id="mainCaption" placeholder="Write your caption and hashtags…"></textarea>
             <span class="counter" id="mainCount"></span>
           </div>

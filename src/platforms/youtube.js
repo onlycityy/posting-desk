@@ -1,7 +1,7 @@
 // YouTube Data API v3: resumable upload. Vertical videos up to 3 minutes show up as Shorts.
 const fs = require('node:fs');
 const config = require('../config');
-const { http, PlatformError, fileStream } = require('./http');
+const { http, PlatformError, fileStream, sleep } = require('./http');
 
 const g = config.google;
 const SCOPES = ['https://www.googleapis.com/auth/youtube.upload', 'https://www.googleapis.com/auth/youtube.readonly'];
@@ -56,7 +56,29 @@ async function ensureToken(account, save) {
   return account.accessToken;
 }
 
-async function publish({ account, saveAccount, media, caption, options = {}, log }) {
+async function setThumbnail({ token, videoId, thumb, log }) {
+  // YouTube only accepts a thumbnail once the video has finished processing.
+  log('Waiting for YouTube to process the video before adding your thumbnail');
+  const deadline = Date.now() + config.pollTimeoutMs;
+  for (;;) {
+    const v = await http(`${g.apiBase}/youtube/v3/videos`, {
+      headers: { Authorization: `Bearer ${token}` }, query: { part: 'processingDetails', id: videoId },
+    });
+    const st = v.items?.[0]?.processingDetails?.processingStatus;
+    if (st === 'succeeded') break;
+    if (st === 'failed' || st === 'terminated') throw new PlatformError('YouTube could not process the video');
+    if (Date.now() > deadline) throw new PlatformError('YouTube was still processing the video');
+    await sleep(config.pollMs);
+  }
+  log('Adding your thumbnail on YouTube');
+  await http(`${g.apiBase}/upload/youtube/v3/thumbnails/set`, {
+    method: 'POST', query: { videoId },
+    headers: { Authorization: `Bearer ${token}`, 'Content-Type': thumb.mime, 'Content-Length': String(thumb.size) },
+    body: fileStream(thumb.path),
+  });
+}
+
+async function publish({ account, saveAccount, media, thumb, caption, options = {}, log }) {
   const token = await ensureToken(account, saveAccount);
   const size = fs.statSync(media.path).size;
   const title = (options.title || caption || 'New video').split('\n')[0].slice(0, 100);
@@ -101,10 +123,21 @@ async function publish({ account, saveAccount, media, caption, options = {}, log
     headers: { Authorization: `Bearer ${token}`, 'Content-Type': media.mime || 'video/mp4', 'Content-Length': String(size) },
     body: fileStream(media.path),
   });
-  const note = video.status?.privacyStatus && video.status.privacyStatus !== privacy
-    ? `YouTube set this video to ${video.status.privacyStatus} (unverified apps upload as private until Google approves them).`
-    : null;
-  return { remoteId: video.id, url: `https://youtube.com/shorts/${video.id}`, note };
+  const notes = [];
+  if (video.status?.privacyStatus && video.status.privacyStatus !== privacy) {
+    notes.push(`YouTube set this video to ${video.status.privacyStatus} (unverified apps upload as private until Google approves them).`);
+  }
+  if (thumb) {
+    try {
+      await setThumbnail({ token, videoId: video.id, thumb, log });
+    } catch (e) {
+      const why = /forbidden|403/i.test(e.message)
+        ? 'your channel needs to be verified for custom thumbnails (youtube.com/verify)'
+        : e.message;
+      notes.push(`Posted, but the custom thumbnail wasn't added: ${why}. You can add it in YouTube Studio.`);
+    }
+  }
+  return { remoteId: video.id, url: `https://youtube.com/shorts/${video.id}`, note: notes.join(' ') || null };
 }
 
 module.exports = { authUrl, handleCallback, publish, SCOPES };

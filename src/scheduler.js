@@ -35,10 +35,19 @@ async function publishTarget(post, target) {
     const account = getAccount(accountKey);
     if (!account) throw new Error(`${platform === 'instagram' || platform === 'facebook' ? 'Facebook/Instagram' : platform} is not connected. Connect it on the Accounts tab.`);
     const media = { ...post.media, path: path.join(config.dataDir, 'uploads', post.media.filename) };
+    let thumb = null;
+    if (post.thumb_id) {
+      const t = db.prepare('SELECT * FROM media WHERE id = ? AND deleted_at IS NULL').get(post.thumb_id);
+      if (t) {
+        thumb = { ...t, path: path.join(config.dataDir, 'uploads', t.filename), publicUrl: `${config.baseUrl}/cover/${t.public_token}` };
+        thumb.isPublic = !/^http:\/\/(localhost|127\.0\.0\.1)/.test(config.baseUrl);
+      }
+    }
     const result = await PUBLISHERS[platform]({
       account,
       saveAccount: (a) => saveAccount(accountKey, a),
       media,
+      thumb,
       caption: target.caption,
       options: target.options || {},
       log,
@@ -77,8 +86,12 @@ function cleanupMedia() {
     AND NOT EXISTS (SELECT 1 FROM posts p WHERE p.media_id = m.id AND p.status != 'done')
     AND NOT EXISTS (SELECT 1 FROM posts p JOIN targets t ON t.post_id = p.id WHERE p.media_id = m.id AND (t.published_at IS NULL OR t.published_at > ?))`).all(cutoff);
   for (const r of rows) {
-    fs.rm(path.join(config.dataDir, 'uploads', r.filename), { force: true }, () => {});
-    db.prepare('UPDATE media SET deleted_at = ? WHERE id = ?').run(now(), r.id);
+    const thumbs = db.prepare(`SELECT m.id, m.filename FROM media m JOIN posts p ON p.thumb_id = m.id
+      WHERE p.media_id = ? AND m.deleted_at IS NULL`).all(r.id);
+    for (const f of [r, ...thumbs]) {
+      fs.rm(path.join(config.dataDir, 'uploads', f.filename), { force: true }, () => {});
+      db.prepare('UPDATE media SET deleted_at = ? WHERE id = ?').run(now(), f.id);
+    }
   }
 }
 

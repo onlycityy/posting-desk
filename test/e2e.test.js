@@ -15,7 +15,7 @@ test('schedules and posts to Instagram, Facebook, TikTok and YouTube', async (t)
   const b = fake.state.base;
   const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'cs-test-'));
   Object.assign(process.env, {
-    PORT: '0', DATA_DIR: dataDir, BASE_URL: 'http://localhost:3999', APP_PASSWORD: 'pw-test',
+    PORT: '0', DATA_DIR: dataDir, BASE_URL: 'https://desk.example.com', APP_PASSWORD: 'pw-test',
     META_APP_ID: 'a', META_APP_SECRET: 'b', TIKTOK_CLIENT_KEY: 'c', TIKTOK_CLIENT_SECRET: 'd', GOOGLE_CLIENT_ID: 'e', GOOGLE_CLIENT_SECRET: 'f',
     META_GRAPH_BASE: `${b}/graph`, META_RUPLOAD_BASE: `${b}/rupload`, TIKTOK_API_BASE: `${b}/tt`,
     GOOGLE_API_BASE: `${b}/g`, GOOGLE_TOKEN_URL: `${b}/g/token`,
@@ -48,7 +48,7 @@ test('schedules and posts to Instagram, Facebook, TikTok and YouTube', async (t)
 
   const acc = await call('/api/accounts');
   assert.strictEqual(acc.body.meta.instagram, 'onlycityy');
-  assert.strictEqual(acc.body.redirectUris.tiktok, 'http://localhost:3999/auth/tiktok/callback');
+  assert.strictEqual(acc.body.redirectUris.tiktok, 'https://desk.example.com/auth/tiktok/callback');
   assert.ok(!JSON.stringify(acc.body).includes('page-token'), 'tokens never reach the browser');
 
   // Upload a 70 MB "video" so TikTok has to chunk it.
@@ -58,6 +58,16 @@ test('schedules and posts to Instagram, Facebook, TikTok and YouTube', async (t)
   const up = await call('/api/media', { method: 'POST', body: fd });
   assert.strictEqual(up.status, 200, JSON.stringify(up.body));
   assert.strictEqual(up.body.size, size);
+
+  // A thumbnail image.
+  const tfd = new FormData();
+  tfd.append('file', new Blob([Buffer.alloc(50000, 1)], { type: 'image/jpeg' }), 'thumb.jpg');
+  const th = await call('/api/media', { method: 'POST', body: tfd });
+  assert.strictEqual(th.status, 200, JSON.stringify(th.body));
+  assert.ok(!('public_token' in th.body), 'cover link stays private');
+  const big = new FormData();
+  big.append('file', new Blob([Buffer.alloc(3 * 1024 * 1024, 1)], { type: 'image/png' }), 'big.png');
+  assert.strictEqual((await call('/api/media', { method: 'POST', body: big })).status, 400, 'thumbnails over 2 MB are refused');
 
   const targets = [
     { platform: 'instagram', caption: 'Before 2027 #women', options: { shareToFeed: true } },
@@ -77,7 +87,7 @@ test('schedules and posts to Instagram, Facebook, TikTok and YouTube', async (t)
 
   // Schedule 1 second out, with Facebook set to fail once.
   fake.state.failFacebookOnce = true;
-  const created = await call('/api/posts', { method: 'POST', json: { mediaId: up.body.id, scheduledAt: new Date(Date.now() + 1000).toISOString(), targets } });
+  const created = await call('/api/posts', { method: 'POST', json: { mediaId: up.body.id, thumbId: th.body.id, scheduledAt: new Date(Date.now() + 1000).toISOString(), targets } });
   assert.strictEqual(created.status, 200, JSON.stringify(created.body));
   assert.strictEqual(created.body.status, 'scheduled');
 
@@ -111,6 +121,15 @@ test('schedules and posts to Instagram, Facebook, TikTok and YouTube', async (t)
     { c: fake.state.lastBodies.ttInit.source_info.total_chunk_count, s: fake.state.lastBodies.ttInit.post_info.disable_stitch },
     { c: 7, s: true }, 'chunk count and creator stitch setting respected');
   assert.strictEqual(fake.state.lastBodies.igContainer.media_type, 'REELS');
+  // Thumbnails: Instagram gets a public link that serves the image without a login; YouTube gets the file.
+  const coverUrl = fake.state.lastBodies.igContainer.cover_url;
+  assert.match(coverUrl, /^https:\/\/desk\.example\.com\/cover\/[\w-]{20,}$/);
+  const coverRes = await fetch(`${url}${new URL(coverUrl).pathname}`);
+  assert.strictEqual(coverRes.status, 200);
+  assert.strictEqual((await coverRes.arrayBuffer()).byteLength, 50000);
+  assert.strictEqual((await fetch(`${url}/cover/guess`)).status, 404);
+  assert.strictEqual(fake.state.received.ytThumb, 50000);
+  assert.ok(!/thumbnail/.test(byP.youtube.note || ''), byP.youtube.note);
   assert.strictEqual(fake.state.lastBodies.ytMeta.snippet.title, 'Before 2027 #Shorts');
   assert.strictEqual(fake.state.lastBodies.ytMeta.status.selfDeclaredMadeForKids, false);
   assert.ok(fake.state.ttRefreshed && fake.state.ytRefreshed, 'expired tokens were refreshed');
@@ -131,6 +150,8 @@ test('schedules and posts to Instagram, Facebook, TikTok and YouTube', async (t)
   assert.strictEqual(post.targets.find((x) => x.platform === 'facebook').remote_url, 'https://www.facebook.com/reel/fbv1');
   assert.strictEqual(fake.state.received.facebook, size);
   assert.strictEqual(fake.state.lastBodies.fbFinish.description, 'Before 2027 #women');
+  assert.ok(fake.state.received.fbThumb > 50000, 'Facebook got the thumbnail');
+  assert.strictEqual(post.thumb.id, th.body.id);
 
   // Calendar range query returns it.
   const from = new Date(Date.now() - 86400000).toISOString();
@@ -147,6 +168,7 @@ test('schedules and posts to Instagram, Facebook, TikTok and YouTube', async (t)
   scheduler.cleanupMedia();
   await sleep(100);
   assert.ok(!fs.existsSync(path.join(dataDir, 'uploads', up.body.filename)), 'removed after the keep window');
+  assert.ok(!fs.existsSync(path.join(dataDir, 'uploads', th.body.filename)), 'thumbnail removed too');
 
   // Delete the draft.
   const del = await call(`/api/posts/${draft.body.id}`, { method: 'DELETE' });

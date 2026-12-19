@@ -88,6 +88,8 @@ You don't need Meta's App Review: since you're an admin of the app, the permissi
 ## Part 3. Using it
 
 - **New post:** drop in a video, write your caption, and pick the platforms. Each platform has its own tab for a different caption and its own settings (YouTube title and "made for kids", TikTok privacy, Instagram grid option).
+- **Thumbnail:** add a JPG or PNG (under 2 MB, 1080×1920 is best) under the video. It's used on YouTube, Instagram and Facebook. TikTok's API can't take an uploaded image, so in the TikTok tab you pick a frame from the video instead. YouTube only allows custom thumbnails on verified channels (verify yours once at youtube.com/verify). If a platform refuses the thumbnail, the video still posts and the post shows a note.
+- **YouTube** has its own Title field in the YouTube tab; your caption becomes the description (or write a different one there).
 - **Schedule** posts at the time you pick (in your computer's time zone). **Post now** sends it straight away. **Save draft** keeps it without a time.
 - The **Calendar** shows everything by day. Click a day to schedule on it. Colors: brown = scheduled, green = posted, amber = needs attention, red = failed.
 - **Queue** lists what's coming up and what went out, with links to each live post.

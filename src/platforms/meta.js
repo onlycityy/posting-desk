@@ -52,7 +52,7 @@ function selectedPage(account) {
 }
 
 // ---------- Instagram Reels ----------
-async function publishInstagram({ account, media, caption, options = {}, log }) {
+async function publishInstagram({ account, media, thumb, caption, options = {}, log }) {
   const page = selectedPage(account);
   if (!page.ig) throw new PlatformError(`The Page "${page.name}" has no Instagram professional account linked.`);
   const token = page.token;
@@ -66,7 +66,8 @@ async function publishInstagram({ account, media, caption, options = {}, log }) 
       upload_type: 'resumable',
       caption: caption || '',
       share_to_feed: options.shareToFeed !== false,
-      ...(options.coverMs ? { thumb_offset: Number(options.coverMs) } : {}),
+      // A custom cover image wins over a cover frame.
+      ...(thumb?.isPublic ? { cover_url: thumb.publicUrl } : options.coverMs ? { thumb_offset: Number(options.coverMs) } : {}),
     },
   });
 
@@ -97,11 +98,12 @@ async function publishInstagram({ account, media, caption, options = {}, log }) 
     const info = await http(graph(pub.id), { headers: auth, query: { fields: 'permalink' } });
     url = info.permalink || null;
   } catch { /* the post is live; the link is a nice-to-have */ }
-  return { remoteId: pub.id, url };
+  const note = thumb && !thumb.isPublic ? 'Custom cover skipped: Instagram can only fetch covers when the app is online (not on localhost).' : null;
+  return { remoteId: pub.id, url, note };
 }
 
 // ---------- Facebook Page Reels ----------
-async function publishFacebook({ account, media, caption, options = {}, log }) {
+async function publishFacebook({ account, media, thumb, caption, options = {}, log }) {
   const page = selectedPage(account);
   const token = page.token;
 
@@ -116,6 +118,20 @@ async function publishFacebook({ account, media, caption, options = {}, log }) {
     headers: { Authorization: `OAuth ${token}`, offset: '0', file_size: String(size), 'Content-Length': String(size), 'Content-Type': 'application/octet-stream' },
     body: fileStream(media.path),
   });
+
+  let note = null;
+  if (thumb) {
+    log('Adding your thumbnail on Facebook');
+    try {
+      const fd = new FormData();
+      fd.set('access_token', token);
+      fd.set('is_preferred', 'true');
+      fd.set('source', new Blob([fs.readFileSync(thumb.path)], { type: thumb.mime }), thumb.filename);
+      await http(graph(`${videoId}/thumbnails`), { method: 'POST', body: fd });
+    } catch (e) {
+      note = `Posted, but Facebook didn't take the custom thumbnail (${e.message}). You can set it on the Reel in Facebook.`;
+    }
+  }
 
   log('Publishing on Facebook');
   await http(graph(`${page.id}/video_reels`), {
@@ -139,7 +155,7 @@ async function publishFacebook({ account, media, caption, options = {}, log }) {
     if (Date.now() > deadline) break; // it was accepted; Facebook just hasn't finished processing yet
     await sleep(config.pollMs);
   }
-  return { remoteId: videoId, url: `https://www.facebook.com/reel/${videoId}` };
+  return { remoteId: videoId, url: `https://www.facebook.com/reel/${videoId}`, note };
 }
 
 module.exports = { authUrl, handleCallback, publishInstagram, publishFacebook, SCOPES };

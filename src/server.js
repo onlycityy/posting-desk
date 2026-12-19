@@ -79,6 +79,12 @@ app.get('/privacy', (req, res) => res.send(legalPage('Privacy policy', `
 <p>The owner can disconnect any platform at any time from the Accounts page, which deletes its stored tokens, and can also remove access from each platform's own settings.</p>`)));
 app.get('/terms', (req, res) => res.send(legalPage('Terms of service', `
 <p>This is a private tool for its owner's personal use. It is not offered to the public. Content published through it remains subject to the terms of each platform it posts to.</p>`)));
+// Thumbnail images, reachable without a login only through a long random link (Instagram fetches covers by URL).
+app.get('/cover/:token', (req, res) => {
+  const m = db.prepare("SELECT * FROM media WHERE public_token = ? AND mime LIKE 'image/%' AND deleted_at IS NULL").get(req.params.token);
+  if (!m) return res.status(404).end();
+  res.sendFile(path.join(config.dataDir, 'uploads', m.filename));
+});
 app.get('/healthz', (req, res) => res.json({ ok: true }));
 
 // Everything below needs a login.
@@ -180,14 +186,20 @@ const upload = multer({
     filename: (req, file, cb) => cb(null, `${id()}${path.extname(file.originalname || '').toLowerCase() || '.mp4'}`),
   }),
   limits: { fileSize: 4 * 1024 * 1024 * 1024 },
-  fileFilter: (req, file, cb) => cb(null, /^video\//.test(file.mimetype)),
+  fileFilter: (req, file, cb) => cb(null, /^video\//.test(file.mimetype) || /^image\/(jpeg|png)$/.test(file.mimetype)),
 });
 app.post('/api/media', upload.single('file'), (req, res) => {
-  if (!req.file) return res.status(400).json({ error: 'Choose a video file (MP4 or MOV).' });
+  if (!req.file) return res.status(400).json({ error: 'Choose a video (MP4 or MOV) or a thumbnail image (JPG or PNG).' });
+  const isImage = req.file.mimetype.startsWith('image/');
+  if (isImage && req.file.size > 2 * 1024 * 1024) {
+    fs.rm(req.file.path, { force: true }, () => {});
+    return res.status(400).json({ error: 'Thumbnails must be under 2 MB (YouTube\'s limit). Save it as a JPG to make it smaller.' });
+  }
   const mediaId = id();
-  db.prepare('INSERT INTO media (id, filename, original_name, mime, size, created_at) VALUES (?, ?, ?, ?, ?, ?)')
-    .run(mediaId, req.file.filename, req.file.originalname, req.file.mimetype, req.file.size, now());
-  res.json(db.prepare('SELECT * FROM media WHERE id = ?').get(mediaId));
+  db.prepare('INSERT INTO media (id, filename, original_name, mime, size, created_at, public_token) VALUES (?, ?, ?, ?, ?, ?, ?)')
+    .run(mediaId, req.file.filename, req.file.originalname, req.file.mimetype, req.file.size, now(), isImage ? crypto.randomBytes(24).toString('base64url') : null);
+  const { public_token: _t, ...out } = db.prepare('SELECT * FROM media WHERE id = ?').get(mediaId);
+  res.json(out);
 });
 app.get('/media/:id', (req, res) => {
   const m = db.prepare('SELECT * FROM media WHERE id = ?').get(req.params.id);
@@ -210,7 +222,7 @@ function validate(body) {
   }
   const draft = !body.postNow && !body.scheduledAt;
   if (!draft) {
-    if (!body.mediaId || !db.prepare('SELECT 1 FROM media WHERE id = ?').get(body.mediaId)) {
+    if (!body.mediaId || !db.prepare("SELECT 1 FROM media WHERE id = ? AND mime LIKE 'video/%'").get(body.mediaId)) {
       throw Object.assign(new Error('Upload a video before scheduling.'), { status: 400 });
     }
     for (const t of targets) {
@@ -224,6 +236,9 @@ function validate(body) {
         throw Object.assign(new Error('Say whether the YouTube video is made for kids.'), { status: 400 });
       }
     }
+  }
+  if (body.thumbId && !db.prepare("SELECT 1 FROM media WHERE id = ? AND mime LIKE 'image/%'").get(body.thumbId)) {
+    throw Object.assign(new Error('That thumbnail is missing. Upload it again.'), { status: 400 });
   }
   let scheduledAt = null;
   if (body.postNow) scheduledAt = now();
@@ -250,8 +265,8 @@ app.get('/api/posts/:id', (req, res) => {
 app.post('/api/posts', wrap(async (req, res) => {
   const { targets, scheduledAt } = validate(req.body);
   const postId = id();
-  db.prepare('INSERT INTO posts (id, media_id, scheduled_at, status, note, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)')
-    .run(postId, req.body.mediaId || null, scheduledAt, scheduledAt ? 'scheduled' : 'draft', req.body.note || null, now(), now());
+  db.prepare('INSERT INTO posts (id, media_id, thumb_id, scheduled_at, status, note, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)')
+    .run(postId, req.body.mediaId || null, req.body.thumbId || null, scheduledAt, scheduledAt ? 'scheduled' : 'draft', req.body.note || null, now(), now());
   writeTargets(postId, targets);
   if (req.body.postNow) await scheduler.tick();
   res.json(getPost(postId));
@@ -264,8 +279,8 @@ app.put('/api/posts/:id', wrap(async (req, res) => {
     return res.status(400).json({ error: 'This post has already gone out on at least one platform, so it can no longer be edited.' });
   }
   const { targets, scheduledAt } = validate(req.body);
-  db.prepare('UPDATE posts SET media_id = ?, scheduled_at = ?, status = ?, note = ?, updated_at = ? WHERE id = ?')
-    .run(req.body.mediaId || null, scheduledAt, scheduledAt ? 'scheduled' : 'draft', req.body.note || null, now(), post.id);
+  db.prepare('UPDATE posts SET media_id = ?, thumb_id = ?, scheduled_at = ?, status = ?, note = ?, updated_at = ? WHERE id = ?')
+    .run(req.body.mediaId || null, req.body.thumbId || null, scheduledAt, scheduledAt ? 'scheduled' : 'draft', req.body.note || null, now(), post.id);
   writeTargets(post.id, targets);
   if (req.body.postNow) await scheduler.tick();
   res.json(getPost(post.id));
@@ -276,9 +291,11 @@ app.delete('/api/posts/:id', (req, res) => {
   if (!post) return res.status(404).json({ error: 'Not found' });
   if (scheduler.isRunning(post.id)) return res.status(400).json({ error: 'This post is uploading right now. Wait for it to finish.' });
   db.prepare('DELETE FROM posts WHERE id = ?').run(post.id);
-  if (post.media && !db.prepare('SELECT 1 FROM posts WHERE media_id = ?').get(post.media.id)) {
-    db.prepare('DELETE FROM media WHERE id = ?').run(post.media.id);
-    fs.rm(path.join(config.dataDir, 'uploads', post.media.filename), { force: true }, () => {});
+  for (const m of [post.media, post.thumb && db.prepare('SELECT * FROM media WHERE id = ?').get(post.thumb.id)]) {
+    if (m && !db.prepare('SELECT 1 FROM posts WHERE media_id = ? OR thumb_id = ?').get(m.id, m.id)) {
+      db.prepare('DELETE FROM media WHERE id = ?').run(m.id);
+      fs.rm(path.join(config.dataDir, 'uploads', m.filename), { force: true }, () => {});
+    }
   }
   res.json({ ok: true });
 });

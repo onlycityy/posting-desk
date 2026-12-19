@@ -24,11 +24,13 @@ CREATE TABLE IF NOT EXISTS media (
   mime TEXT,
   size INTEGER,
   created_at TEXT NOT NULL,
-  deleted_at TEXT                    -- file removed to save space after posting
+  deleted_at TEXT,                   -- file removed to save space after posting
+  public_token TEXT                  -- for thumbnails: lets Instagram fetch the image
 );
 CREATE TABLE IF NOT EXISTS posts (
   id TEXT PRIMARY KEY,
   media_id TEXT REFERENCES media(id),
+  thumb_id TEXT REFERENCES media(id),-- optional custom thumbnail image
   scheduled_at TEXT,                 -- ISO UTC; NULL = draft
   status TEXT NOT NULL,              -- draft | scheduled | publishing | done | partial | failed
   note TEXT,
@@ -51,6 +53,12 @@ CREATE TABLE IF NOT EXISTS targets (
 );
 CREATE INDEX IF NOT EXISTS posts_due ON posts(status, scheduled_at);
 `);
+
+// Upgrades for databases made by earlier versions.
+for (const [table, col, type] of [['media', 'public_token', 'TEXT'], ['posts', 'thumb_id', 'TEXT']]) {
+  const cols = db.prepare(`PRAGMA table_info(${table})`).all().map((c) => c.name);
+  if (!cols.includes(col)) db.exec(`ALTER TABLE ${table} ADD COLUMN ${col} ${type}`);
+}
 
 const now = () => new Date().toISOString();
 const id = () => crypto.randomBytes(9).toString('base64url');
@@ -85,6 +93,8 @@ function getPost(postId) {
   if (!post) return null;
   post.targets = db.prepare('SELECT * FROM targets WHERE post_id = ? ORDER BY platform').all(postId).map(hydrateTarget);
   post.media = post.media_id ? db.prepare('SELECT * FROM media WHERE id = ?').get(post.media_id) : null;
+  post.thumb = post.thumb_id ? db.prepare('SELECT id, original_name, mime, size, deleted_at FROM media WHERE id = ?').get(post.thumb_id) : null;
+  if (post.media) delete post.media.public_token;
   return post;
 }
 function listPosts({ from, to } = {}) {

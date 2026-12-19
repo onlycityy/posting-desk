@@ -212,18 +212,20 @@ function defaultOptions() {
 
 async function openComposer(postId = null, at = null) {
   if (!state.accounts) state.accounts = await api('/api/accounts').catch(() => null);
-  Object.assign(C, { postId, post: null, media: null, platforms: new Set(), custom: {}, options: defaultOptions(), tab: null, tiktokInfo: null, uploading: false, readOnly: false });
+  Object.assign(C, { postId, post: null, media: null, thumb: null, platforms: new Set(), custom: {}, options: defaultOptions(), tab: null, tiktokInfo: null, uploading: false, readOnly: false });
   $('#mainCaption').value = '';
   $('#note').value = '';
   $('#when').value = at ? toLocalInput(at) : '';
   $('#results').replaceChildren();
   $('#cMsg').textContent = '';
   setVideo(null);
+  setThumb(null);
   if (postId) {
     const p = await api(`/api/posts/${postId}`);
     C.post = p;
     C.media = p.media;
     setVideo(p.media);
+    C.thumb = p.thumb; setThumb(p.thumb);
     $('#note').value = p.note || '';
     $('#when').value = p.scheduled_at ? toLocalInput(new Date(p.scheduled_at)) : '';
     const caps = p.targets.map((t) => t.caption || '');
@@ -248,6 +250,9 @@ async function openComposer(postId = null, at = null) {
   for (const id of ['#cDraft', '#cNow', '#cSchedule']) $(id).classList.toggle('hidden', C.readOnly);
   $('#cDelete').classList.toggle('hidden', !postId);
   $('#replaceVideo').classList.toggle('hidden', C.readOnly || !C.media);
+  $('#thumbAdd').classList.toggle('hidden', C.readOnly);
+  $('#thumbRemove').classList.toggle('hidden', C.readOnly || !C.thumb);
+  $('#thumbBox').classList.toggle('hidden', C.readOnly && !C.thumb);
   renderPlatforms();
   $('#composer').classList.remove('hidden');
   if (C.platforms.has('tiktok')) loadTikTokInfo();
@@ -344,6 +349,27 @@ drop.addEventListener('dragover', (e) => { e.preventDefault(); drop.classList.ad
 drop.addEventListener('dragleave', () => drop.classList.remove('over'));
 drop.addEventListener('drop', (e) => { e.preventDefault(); drop.classList.remove('over'); uploadFile(e.dataTransfer.files[0]); });
 
+// thumbnail
+function setThumb(t) {
+  const img = $('#thumbImg');
+  if (t && !t.deleted_at) { img.src = `/media/${t.id}`; img.classList.remove('hidden'); }
+  else { img.removeAttribute('src'); img.classList.add('hidden'); }
+  $('#thumbAdd').textContent = t ? 'Change thumbnail' : 'Add thumbnail';
+  $('#thumbRemove').classList.toggle('hidden', !t || C.readOnly);
+}
+$('#thumbAdd').addEventListener('click', () => $('#thumbFile').click());
+$('#thumbRemove').addEventListener('click', () => { C.thumb = null; setThumb(null); });
+$('#thumbFile').addEventListener('change', async (e) => {
+  const f = e.target.files[0]; e.target.value = '';
+  if (!f) return;
+  if (f.size > 2 * 1024 * 1024) { toast('Thumbnails must be under 2 MB. Save it as a JPG to make it smaller.'); return; }
+  const fd = new FormData(); fd.append('file', f);
+  $('#thumbAdd').disabled = true;
+  try { C.thumb = await api('/api/media', { method: 'POST', body: fd }); setThumb(C.thumb); }
+  catch (err) { toast(err.message); }
+  finally { $('#thumbAdd').disabled = false; }
+});
+
 // platforms + per-platform panels
 function renderPlatforms() {
   $('#plats').replaceChildren(...PLATFORMS.map((p) => el('span', {
@@ -376,18 +402,22 @@ function renderPanel() {
   const limit = PLATFORMS.find((p) => p.key === k).limit;
   const own = C.custom[k] !== undefined;
   const kids = [];
+  const text = (label, key, ph, max) => el('div', { class: 'field' }, el('label', {}, label),
+    el('input', { type: 'text', value: o[key] || '', placeholder: ph || '', maxlength: max, oninput: (e) => { o[key] = e.target.value; } }));
+  if (k === 'youtube') {
+    kids.push(text('Title (required, up to 100 characters)', 'title', 'e.g. Before 2027: advice for women #Shorts', 100));
+    if (!own) kids.push(el('p', { class: 'small', style: 'margin-top:-6px' }, 'Description: your caption above.'));
+  }
   kids.push(el('label', { class: 'check' }, el('input', {
     type: 'checkbox', checked: own,
     onchange: (e) => { if (e.target.checked) C.custom[k] = $('#mainCaption').value; else delete C.custom[k]; renderPanel(); updateCount(); },
-  }), `Write a different caption for ${PNAME[k]}`));
+  }), k === 'youtube' ? 'Write a different description for YouTube' : `Write a different caption for ${PNAME[k]}`));
   if (own) {
     const count = el('span', { class: 'counter' }, `${C.custom[k].length} / ${limit}`);
     kids.push(el('div', { class: 'field' },
       el('textarea', { value: C.custom[k], oninput: (e) => { C.custom[k] = e.target.value; count.textContent = `${e.target.value.length} / ${limit}`; count.classList.toggle('over', e.target.value.length > limit); } }),
       count));
   }
-  const text = (label, key, ph, max) => el('div', { class: 'field' }, el('label', {}, label),
-    el('input', { type: 'text', value: o[key] || '', placeholder: ph || '', maxlength: max, oninput: (e) => { o[key] = e.target.value; } }));
   const check = (label, key, onchange) => el('label', { class: 'check' }, el('input', { type: 'checkbox', checked: !!o[key], onchange: (e) => { o[key] = e.target.checked; if (onchange) onchange(); } }), label);
 
   if (k === 'instagram') {
@@ -399,7 +429,6 @@ function renderPanel() {
     kids.push(el('p', { class: 'small' }, 'Posts as a Reel on your Page (3 to 90 seconds). Page posts are always public.'));
   }
   if (k === 'youtube') {
-    kids.push(text('Title (required, up to 100 characters)', 'title', 'e.g. Before 2027: advice for women #Shorts', 100));
     kids.push(el('div', { class: 'row2' },
       el('div', { class: 'field' }, el('label', {}, 'Visibility'),
         el('select', { onchange: (e) => { o.privacy = e.target.value; } },
@@ -411,7 +440,7 @@ function renderPanel() {
           el('option', { value: 'yes', selected: o.madeForKids === true }, "Yes, it's made for kids")))));
     kids.push(text('Tags (optional, comma separated)', 'tags', 'advice, women, 2027'));
     kids.push(check('This video has realistic AI-made or altered content', 'aiGenerated'));
-    kids.push(el('p', { class: 'small' }, 'The caption becomes the description. Vertical videos up to 3 minutes appear as Shorts.'));
+    kids.push(el('p', { class: 'small' }, 'Vertical videos up to 3 minutes appear as Shorts.'));
   }
   if (k === 'tiktok') kids.push(...tiktokPanel(o, check));
   panel.replaceChildren(...kids);
@@ -458,6 +487,15 @@ function tiktokPanel(o, check) {
     }
   }
   out.push(check('This video is AI-generated', 'aiGenerated'));
+  const coverInput = el('input', { type: 'text', inputmode: 'decimal', value: o.coverMs ? String(o.coverMs / 1000) : '', placeholder: '0',
+    style: 'width:90px', oninput: (e) => { const v = parseFloat(e.target.value); o.coverMs = Number.isFinite(v) && v > 0 ? Math.round(v * 1000) : 0; } });
+  out.push(el('div', { class: 'field', style: 'margin-top:10px' },
+    el('label', {}, 'Cover frame (TikTok can\'t take an uploaded image, so pick a moment from the video)'),
+    el('div', { style: 'display:flex;gap:8px;align-items:center' }, coverInput, el('span', { class: 'small' }, 'seconds in'),
+      el('button', { class: 'btn small', onclick: () => {
+        const t = $('#preview').currentTime || 0;
+        o.coverMs = Math.round(t * 1000); coverInput.value = t.toFixed(1);
+      } }, 'Use the frame showing in the preview'))));
   if (info?.max_video_post_duration_sec) out.push(el('p', { class: 'small' }, `Your account can post videos up to ${Math.round(info.max_video_post_duration_sec / 60)} minutes.`));
   out.push(el('p', { class: 'small' },
     'By posting, you agree to TikTok\'s ',
@@ -475,7 +513,7 @@ function collect() {
     if (k === 'tiktok' && o.disclose && !o.yourBrand && !o.brandedContent) throw new Error('TikTok: pick "Your brand" or "Branded content", or untick the promotion box.');
     return { platform: k, caption: captionFor(k), options: o };
   });
-  return { mediaId: C.media?.id || null, note: $('#note').value.trim() || null, targets };
+  return { mediaId: C.media?.id || null, thumbId: C.thumb?.id || null, note: $('#note').value.trim() || null, targets };
 }
 async function save(mode) {
   const msg = $('#cMsg');

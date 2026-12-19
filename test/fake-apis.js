@@ -47,6 +47,13 @@ function createFakeApis() {
     if (String(n) !== req.headers.file_size) return res.status(400).json({ error: { message: 'size mismatch' } });
     s.received.facebook = n; res.json({ success: true });
   });
+  app.post(`/graph/${V}/:id/thumbnails`, (req, res) => {
+    let n = 0; req.on('data', (c) => { n += c.length; });
+    req.on('end', () => {
+      if (!/multipart\/form-data/.test(req.headers['content-type'] || '')) return res.status(400).json({ error: { message: 'not multipart' } });
+      s.received.fbThumb = n; res.json({ success: true });
+    });
+  });
   app.get(`/graph/${V}/:id`, (req, res) => {
     if (req.params.id === 'cont1') { s.igPolls += 1; return res.json({ status_code: s.igPolls < 2 ? 'IN_PROGRESS' : 'FINISHED' }); }
     if (req.params.id === 'igmedia1') return res.json({ permalink: 'https://www.instagram.com/reel/FAKE1/' });
@@ -92,6 +99,15 @@ function createFakeApis() {
     if (req.headers.authorization !== 'Bearer yt-new' || req.query.uploadType !== 'resumable') return res.status(401).json({ error: { message: 'bad auth' } });
     s.lastBodies.ytMeta = req.body;
     res.set('Location', `${s.base}/g/ytupload/1`).status(200).end();
+  });
+  app.get('/g/youtube/v3/videos', (req, res) => {
+    s.ytPolls = (s.ytPolls || 0) + 1;
+    res.json({ items: [{ id: req.query.id, processingDetails: { processingStatus: s.ytPolls < 2 ? 'processing' : 'succeeded' } }] });
+  });
+  app.post('/g/upload/youtube/v3/thumbnails/set', async (req, res) => {
+    const n = await rawBody(req);
+    if (req.query.videoId !== 'ytvid1' || req.headers['content-type'] !== 'image/jpeg') return res.status(400).json({ error: { message: 'bad thumb' } });
+    s.received.ytThumb = n; res.json({ items: [] });
   });
   app.put('/g/ytupload/1', async (req, res) => {
     const n = await rawBody(req);
