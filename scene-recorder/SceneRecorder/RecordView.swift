@@ -65,7 +65,10 @@ struct RecordView: View {
         .onChange(of: busy) { UIApplication.shared.isIdleTimerDisabled = busy }
         .onChange(of: phase) { _, new in
             if new == .background { cancelCountdown(); camera.stop() }
-            if new == .active && playing == nil { camera.configure(front: front, quality: quality) }
+            // While permission is still being asked, `start` sets the camera up itself.
+            if new == .active && playing == nil && camera.state != .starting && camera.state != .denied {
+                camera.configure(front: front, quality: quality)
+            }
         }
         .onDisappear {
             cancelCountdown()
