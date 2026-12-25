@@ -31,6 +31,11 @@ enum AudioReader {
         var sum: Float = 0
         var count = 0
         while let buffer = output.copyNextSampleBuffer() {
+            if levels.isEmpty && count == 0 {
+                // Sound can start slightly after the picture. Count that time as silence.
+                let late = CMSampleBufferGetPresentationTimeStamp(buffer).seconds
+                if late.isFinite && late > 0 { levels = Array(repeating: -100, count: Int(late / SilenceDetector.step)) }
+            }
             guard let block = CMSampleBufferGetDataBuffer(buffer) else { continue }
             let length = CMBlockBufferGetDataLength(block)
             var samples = [Float](repeating: 0, count: length / MemoryLayout<Float>.size)
@@ -50,9 +55,12 @@ enum AudioReader {
         return reader.status == .completed ? levels : nil
     }
 
-    /// Squeezes the readings into a small set of bars, each from 0 to 1.
-    static func waveform(_ levels: [Float], bars: Int = 70) -> [Float] {
-        guard levels.count >= bars, let top = levels.max() else { return [] }
+    /// Squeezes the readings into bars from 0 to 1, spread over the whole take.
+    /// The sound can be shorter than the picture, so missing readings count as silence.
+    static func waveform(_ readings: [Float], duration: Double, bars: Int = 70) -> [Float] {
+        let wanted = max(bars, Int((duration / SilenceDetector.step).rounded()))
+        let levels = readings.prefix(wanted) + [Float](repeating: -100, count: max(0, wanted - readings.count))
+        guard let top = levels.max(), top > -100 else { return [] }
         return (0..<bars).map { bar in
             let from = bar * levels.count / bars
             let to = max(from + 1, (bar + 1) * levels.count / bars)

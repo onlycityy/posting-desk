@@ -59,7 +59,7 @@ final class Store {
             if $0.keep == whole { $0.keep = found.keep }
             $0.suggested = found.keep
             $0.pauses = found.pauses
-            $0.waveform = AudioReader.waveform(levels)
+            $0.waveform = AudioReader.waveform(levels, duration: duration)
         }
         saveNow()
     }

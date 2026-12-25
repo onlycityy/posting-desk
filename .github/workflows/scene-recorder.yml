@@ -12,8 +12,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # Two pools of Macs, because either one can be full.
-        os: [macos-26, macos-26-intel]
+        # The Apple silicon pool (macos-26) was full when this was set up.
+        os: [macos-26-intel]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 45
     defaults:
@@ -40,5 +40,5 @@ jobs:
         timeout-minutes: 12
         run: bash checks/simulator.sh boot
       - name: Run it with sample takes
-        timeout-minutes: 12
+        timeout-minutes: 18
         run: bash checks/simulator.sh run

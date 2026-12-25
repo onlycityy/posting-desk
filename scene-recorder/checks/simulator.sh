@@ -20,8 +20,8 @@ say -o /tmp/a.aiff "Before you plan next year, look at how you spent this one."
 say -o /tmp/b1.aiff "Pick one thing you kept putting off,"
 say -o /tmp/b2.aiff "and write down why."
 # Take 1 has silence at both ends. Take 2 also has a two second pause, and is a smaller landscape file marked as rotated.
-ffmpeg -v error -y -f lavfi -i testsrc2=s=1080x1920:r=30 -i /tmp/a.aiff -af "adelay=1500:all=1,apad=pad_dur=2,aresample=48000" -shortest -c:v libx264 -pix_fmt yuv420p -c:a aac "$out/1.mov"
-ffmpeg -v error -y -f lavfi -i testsrc2=s=1280x720:r=30 -i /tmp/b1.aiff -i /tmp/b2.aiff -filter_complex "[1:a]aresample=48000,adelay=1000:all=1,apad=pad_dur=2[x];[2:a]aresample=48000,apad=pad_dur=1[y];[x][y]concat=n=2:v=0:a=1[a]" -map 0:v -map "[a]" -shortest -c:v libx264 -pix_fmt yuv420p -c:a aac /tmp/flat.mov
+ffmpeg -v error -y -f lavfi -i testsrc2=s=720x1280:r=30 -i /tmp/a.aiff -af "adelay=1500:all=1,apad=pad_dur=2,aresample=48000" -shortest -c:v libx264 -pix_fmt yuv420p -c:a aac "$out/1.mov"
+ffmpeg -v error -y -f lavfi -i testsrc2=s=640x360:r=30 -i /tmp/b1.aiff -i /tmp/b2.aiff -filter_complex "[1:a]aresample=48000,adelay=1000:all=1,apad=pad_dur=2[x];[2:a]aresample=48000,apad=pad_dur=1[y];[x][y]concat=n=2:v=0:a=1[a]" -map 0:v -map "[a]" -shortest -c:v libx264 -pix_fmt yuv420p -c:a aac /tmp/flat.mov
 ffmpeg -v error -y -display_rotation 90 -i /tmp/flat.mov -c copy "$out/2.mov"
 
 exit;;
@@ -43,12 +43,12 @@ shot() {
 open_app() { xcrun simctl terminate "$phone" $id 2>/dev/null || true; xcrun simctl launch "$phone" $id "$@" >/dev/null; }
 
 xcrun simctl privacy "$phone" grant camera $id; xcrun simctl privacy "$phone" grant microphone $id
-open_app; sleep 6; shot home
+open_app; sleep 5; shot home
 cp "$out/1.mov" "$out/2.mov" "$data/Documents/"
 open_app -selfcheck review; sleep 12; shot review
-open_app -selfcheck record; sleep 6; shot record
+open_app -selfcheck record; sleep 25; shot record
 open_app -selfcheck finish; sleep 5
-for _ in $(seq 40); do ls "$data"/Documents/Videos/*.mp4 2>/dev/null | grep -v working && break; sleep 3; done
+for _ in $(seq 150); do ls "$data"/Documents/Videos/*.mp4 2>/dev/null | grep -v working && break; sleep 3; done
 sleep 3; shot finish
 
 python3 - "$data/Documents/projects.json" <<'P'

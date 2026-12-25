@@ -13,8 +13,9 @@ struct PillStyle: ButtonStyle {
             .lineLimit(1)
             .padding(.horizontal, 18)
             .frame(maxWidth: wide ? .infinity : nil, minHeight: wide ? 52 : 44)
-            .foregroundStyle(filled ? ink : Color.primary)
-            .background(filled ? AnyShapeStyle(Color.primary) : AnyShapeStyle(.thinMaterial), in: Capsule())
+            // `Color.primary` turns grey on top of a blurred bar, so the plain label color is used.
+            .foregroundStyle(filled ? ink : Color(.label))
+            .background(filled ? AnyShapeStyle(Color(.label)) : AnyShapeStyle(.thinMaterial), in: Capsule())
             .overlay(Capsule().stroke(Color.primary.opacity(filled ? 0 : 0.15)))
             .opacity(enabled ? (configuration.isPressed ? 0.6 : 1) : 0.35)
     }
