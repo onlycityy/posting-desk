@@ -45,7 +45,7 @@ open_app() { xcrun simctl terminate "$phone" $id 2>/dev/null || true; xcrun simc
 xcrun simctl privacy "$phone" grant camera $id; xcrun simctl privacy "$phone" grant microphone $id
 open_app; sleep 5; shot home
 cp "$out/1.mov" "$out/2.mov" "$data/Documents/"
-open_app -selfcheck review; sleep 12; shot review
+open_app -selfcheck review; sleep 35; shot review
 open_app -selfcheck record; sleep 25; shot record
 open_app -selfcheck finish; sleep 5
 for _ in $(seq 150); do ls "$data"/Documents/Videos/*.mp4 2>/dev/null | grep -v working && break; sleep 3; done
@@ -54,7 +54,7 @@ sleep 3; shot finish
 python3 - "$data/Documents/projects.json" <<'P'
 import json, sys
 for s in json.load(open(sys.argv[1]))[0]["scenes"]:
-    for t in s["takes"]: print("TAKE", round(t["duration"], 2), t["keep"], t["pauses"])
+    for t in s["takes"]: print("BARS", [round(b, 1) for b in t["waveform"]]); print("TAKE", round(t["duration"], 2), t["keep"], t["pauses"])
 P
 video=$(ls "$data"/Documents/Videos/*.mp4 | grep -v working | head -1)
 ffmpeg -v info -i "$video" -af silencedetect=noise=-40dB:d=0.4 -f null - 2>&1 | grep -E 'silence_|Duration|Stream' || true
