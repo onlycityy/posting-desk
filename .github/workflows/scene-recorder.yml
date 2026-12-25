@@ -33,5 +33,12 @@ jobs:
         run: |
           set -o pipefail
           xcodebuild -project SceneRecorder.xcodeproj -scheme SceneRecorder -destination 'generic/platform=iOS Simulator' -derivedDataPath /tmp/sim build 2>&1 | grep -E 'error|BUILD'
+      - name: Make sample takes
+        timeout-minutes: 4
+        run: bash checks/simulator.sh samples
+      - name: Start a simulated iPhone
+        timeout-minutes: 12
+        run: bash checks/simulator.sh boot
       - name: Run it with sample takes
-        run: bash checks/simulator.sh
+        timeout-minutes: 12
+        run: bash checks/simulator.sh run

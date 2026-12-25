@@ -1,8 +1,9 @@
 #!/bin/bash
 # Runs the app in a simulator with spoken sample takes, exports a video, and prints small screenshots.
+# Use: simulator.sh samples | boot | run
 set -euo pipefail
 # A ready-made copy, because Homebrew may compile it from source on Intel Macs.
-python3 -m venv /tmp/venv && /tmp/venv/bin/pip install -q imageio-ffmpeg
+[ -d /tmp/venv ] || python3 -m venv /tmp/venv; /tmp/venv/bin/pip install -q imageio-ffmpeg
 tool=$(/tmp/venv/bin/python -c 'import imageio_ffmpeg as f; print(f.get_ffmpeg_exe())')
 ffmpeg() { "$tool" -nostdin "$@"; }
 step() { echo "STEP $(date +%T) $*"; }
@@ -11,6 +12,10 @@ out=/tmp/out; mkdir -p "$out"
 app=/tmp/sim/Build/Products/Debug-iphonesimulator/SceneRecorder.app
 id=com.onlycityy.scenerecorder
 
+phone=$(xcrun simctl list devices available | grep -E 'iPhone 1[67]' | head -1 | grep -oE '[0-9A-F-]{36}')
+
+case "$1" in
+samples)
 say -o /tmp/a.aiff "Before you plan next year, look at how you spent this one."
 say -o /tmp/b1.aiff "Pick one thing you kept putting off,"
 say -o /tmp/b2.aiff "and write down why."
@@ -19,10 +24,12 @@ ffmpeg -v error -y -f lavfi -i testsrc2=s=1080x1920:r=30 -i /tmp/a.aiff -af "ade
 ffmpeg -v error -y -f lavfi -i testsrc2=s=1280x720:r=30 -i /tmp/b1.aiff -i /tmp/b2.aiff -filter_complex "[1:a]aresample=48000,adelay=1000:all=1,apad=pad_dur=2[x];[2:a]aresample=48000,apad=pad_dur=1[y];[x][y]concat=n=2:v=0:a=1[a]" -map 0:v -map "[a]" -shortest -c:v libx264 -pix_fmt yuv420p -c:a aac /tmp/flat.mov
 ffmpeg -v error -y -display_rotation 90 -i /tmp/flat.mov -c copy "$out/2.mov"
 
-step samples ready
-phone=$(xcrun simctl list devices available | grep -E 'iPhone 1[67]' | head -1 | grep -oE '[0-9A-F-]{36}')
+exit;;
+boot)
 xcrun simctl boot "$phone"; xcrun simctl bootstatus "$phone" >/dev/null
-step phone booted
+exit;;
+esac
+
 xcrun simctl install "$phone" "$app"
 data=$(xcrun simctl get_app_container "$phone" $id data)
 mkdir -p "$data/Documents"
