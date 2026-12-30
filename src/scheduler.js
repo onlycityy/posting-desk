@@ -2,6 +2,7 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const config = require('./config');
+require('./studio'); // makes the ideas table the clean-up below checks
 const { db, now, getConnection, saveConnectionData, listDestinations, getPost, refreshPostStatus } = require('./db');
 const meta = require('./platforms/meta');
 const tiktok = require('./platforms/tiktok');
@@ -89,7 +90,8 @@ function cleanupMedia() {
     AND NOT EXISTS (SELECT 1 FROM posts p JOIN targets t ON t.post_id = p.id WHERE p.media_id = m.id AND (t.published_at IS NULL OR t.published_at > ?))`).all(cutoff);
   for (const r of rows) {
     const thumbs = db.prepare(`SELECT m.id, m.filename FROM media m JOIN posts p ON p.thumb_id = m.id
-      WHERE p.media_id = ? AND m.deleted_at IS NULL`).all(r.id);
+      WHERE p.media_id = ? AND m.deleted_at IS NULL
+      AND NOT EXISTS (SELECT 1 FROM ideas i WHERE i.cover_id = m.id)`).all(r.id);
     for (const f of [r, ...thumbs]) {
       fs.rm(path.join(config.dataDir, 'uploads', f.filename), { force: true }, () => {});
       db.prepare('UPDATE media SET deleted_at = ? WHERE id = ?').run(now(), f.id);
