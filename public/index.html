@@ -3,26 +3,47 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Posting Desk</title>
+<title>Content HQ</title>
 <link rel="stylesheet" href="/assets/style.css">
 </head>
 <body>
-<header class="top">
-  <div class="brand">Posting <em>Desk</em></div>
-  <nav class="tabs">
-    <button data-view="calendar" class="active">Calendar</button>
+<div class="shell">
+<aside class="side">
+  <div class="brand" id="appName">Content HQ</div>
+  <nav class="tabs" aria-label="Main">
+    <button data-view="home">Home</button>
+    <button data-view="today">Daily plan</button>
+    <div class="nav-group">Create</div>
+    <button data-view="ideas">Ideas</button>
+    <button data-view="hooks">Hook bank</button>
+    <button data-view="feed">Grid preview</button>
+    <div class="nav-group">Publish</div>
+    <button data-view="calendar">Calendar</button>
     <button data-view="queue">Queue</button>
     <button data-view="accounts">Accounts</button>
+    <div class="nav-group">Money</div>
+    <button data-view="deals">Brand deals</button>
+    <button data-view="income">Income</button>
   </nav>
   <div class="spacer"></div>
-  <button class="btn primary" id="newPost">+ New post</button>
-  <button class="btn small" id="logout" title="Log out">Log out</button>
-</header>
+  <div class="side-foot">
+    <button class="btn primary" id="newPost">Schedule a video</button>
+    <button class="linkish" id="openSettings">Settings</button>
+    <button class="linkish" id="logout">Log out</button>
+  </div>
+</aside>
 
 <main>
   <div id="flash"></div>
+  <section id="view-home" class="hidden"></section>
+  <section id="view-today" class="hidden"></section>
+  <section id="view-ideas" class="hidden"></section>
+  <section id="view-hooks" class="hidden"></section>
+  <section id="view-feed" class="hidden"></section>
+  <section id="view-deals" class="hidden"></section>
+  <section id="view-income" class="hidden"></section>
 
-  <section id="view-calendar">
+  <section id="view-calendar" class="hidden">
     <div class="cal-head">
       <h2 id="calTitle"></h2>
       <div class="spacer"></div>
@@ -49,6 +70,7 @@
     <div class="acct-grid" id="acctGrid"></div>
   </section>
 </main>
+</div>
 
 <div class="overlay hidden" id="composer">
   <div class="modal">
@@ -121,6 +143,7 @@
   </div>
 </div>
 
+<script src="/assets/studio.js"></script>
 <script src="/assets/app.js"></script>
 </body>
 </html>

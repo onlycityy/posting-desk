@@ -6,6 +6,7 @@ const multer = require('multer');
 const config = require('./config');
 const { db, now, id, setting, listConnections, getConnection, upsertConnection, saveConnectionData, removeConnection, listDestinations, findDestination, getPost, listPosts, refreshPostStatus } = require('./db');
 const scheduler = require('./scheduler');
+const studio = require('./studio');
 const meta = require('./platforms/meta');
 const tiktok = require('./platforms/tiktok');
 const youtube = require('./platforms/youtube');
@@ -134,6 +135,8 @@ const wrap = (fn) => (req, res) => Promise.resolve(fn(req, res)).catch((e) => {
   console.error('[api]', e);
   res.status(e.status && e.status < 500 ? 400 : 500).json({ error: e.message });
 });
+
+app.use('/api/studio', studio.router);
 
 app.get('/api/accounts', (req, res) => {
   const connections = listConnections().map((c) => ({
@@ -285,7 +288,8 @@ app.delete('/api/posts/:id', (req, res) => {
   if (scheduler.isRunning(post.id)) return res.status(400).json({ error: 'This post is uploading right now. Wait for it to finish.' });
   db.prepare('DELETE FROM posts WHERE id = ?').run(post.id);
   for (const m of [post.media, post.thumb && db.prepare('SELECT * FROM media WHERE id = ?').get(post.thumb.id)]) {
-    if (m && !db.prepare('SELECT 1 FROM posts WHERE media_id = ? OR thumb_id = ?').get(m.id, m.id)) {
+    if (m && !db.prepare('SELECT 1 FROM posts WHERE media_id = ? OR thumb_id = ?').get(m.id, m.id)
+      && !db.prepare('SELECT 1 FROM ideas WHERE cover_id = ?').get(m.id)) {
       db.prepare('DELETE FROM media WHERE id = ?').run(m.id);
       fs.rm(path.join(config.dataDir, 'uploads', m.filename), { force: true }, () => {});
     }

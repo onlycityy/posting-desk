@@ -1,4 +1,4 @@
-/* Posting Desk front end. Plain JS, no build step. */
+/* Scheduling, accounts and navigation. The planning and money pages are in studio.js, which loads first. Plain JS, no build step. */
 const PLATFORMS = [
   { key: 'instagram', name: 'Instagram', acct: 'meta', limit: 2200 },
   { key: 'facebook', name: 'Facebook', acct: 'meta', limit: 63206 },
@@ -23,7 +23,7 @@ function el(tag, attrs = {}, ...kids) {
     else if (k === 'checked' || k === 'disabled' || k === 'selected' || k === 'value') n[k] = v;
     else n.setAttribute(k, v === true ? '' : v);
   }
-  for (const k of kids.flat()) if (k !== null && k !== undefined && k !== false) n.append(k instanceof Node ? k : document.createTextNode(String(k)));
+  for (const k of kids.flat(Infinity)) if (k !== null && k !== undefined && k !== false) n.append(k instanceof Node ? k : document.createTextNode(String(k)));
   return n;
 }
 async function api(url, opts = {}) {
@@ -58,15 +58,18 @@ const state = { view: 'calendar', month: new Date(), accounts: null, posts: [], 
 state.month.setDate(1);
 
 // ---------- navigation ----------
+const VIEWS = [...Object.keys(STUDIO_VIEWS), 'calendar', 'queue', 'accounts'];
 function show(view) {
   state.view = view;
   for (const b of document.querySelectorAll('nav.tabs button')) b.classList.toggle('active', b.dataset.view === view);
-  for (const v of ['calendar', 'queue', 'accounts']) $(`#view-${v}`).classList.toggle('hidden', v !== view);
+  for (const v of VIEWS) $(`#view-${v}`).classList.toggle('hidden', v !== view);
   if (view === 'calendar') loadCalendar();
   if (view === 'queue') loadQueue();
   if (view === 'accounts') loadAccounts();
+  if (STUDIO_VIEWS[view]) loadStudioView(view);
 }
-document.querySelectorAll('nav.tabs button').forEach((b) => b.addEventListener('click', () => { history.replaceState(null, '', `#${b.dataset.view}`); show(b.dataset.view); }));
+function go(view) { history.replaceState(null, '', `#${view}`); window.scrollTo(0, 0); show(view); }
+document.querySelectorAll('nav.tabs button').forEach((b) => b.addEventListener('click', () => go(b.dataset.view)));
 $('#logout').addEventListener('click', async () => { await api('/api/logout', { method: 'POST' }); location.href = '/login'; });
 $('#newPost').addEventListener('click', () => openComposer());
 
@@ -76,7 +79,7 @@ async function loadCalendar() {
   $('#calTitle').textContent = m.toLocaleDateString([], { month: 'long', year: 'numeric' });
   const start = new Date(m); start.setDate(1 - ((start.getDay() + 6) % 7)); // weeks start Monday
   const end = new Date(start); end.setDate(start.getDate() + 42);
-  const posts = await api(`/api/posts?from=${start.toISOString()}&to=${end.toISOString()}`);
+  const [posts] = await Promise.all([api(`/api/posts?from=${start.toISOString()}&to=${end.toISOString()}`), loadStudio()]);
   state.posts = posts;
   const grid = $('#calGrid');
   grid.replaceChildren(...['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'].map((d) => el('div', { class: 'cal-dow mono' }, d)));
@@ -101,6 +104,13 @@ async function loadCalendar() {
       el('span', { class: 't' }, fmtTime(p.scheduled_at)),
       el('span', { class: 'dots' }, p.targets.map((t) => el('span', { class: `dot ${t.platform}` }))),
       el('span', { class: 'cap-text' }, firstCaption(p))));
+    }
+    for (const i of plannedIdeas(dayOf(day))) {
+      const b = brandOf(i.brand_id);
+      cell.append(el('div', {
+        class: 'chip planned', style: b ? `border-left-color:${b.color}` : null, title: `Planned: ${i.title}`,
+        onclick: (e) => { e.stopPropagation(); editIdea(i); },
+      }, el('span', { class: 'cap-text' }, i.title)));
     }
     grid.append(cell);
   }
@@ -226,9 +236,9 @@ function defaultOptions() {
   };
 }
 
-async function openComposer(postId = null, at = null) {
+async function openComposer(postId = null, at = null, idea = null) {
   if (!state.accounts) state.accounts = await api('/api/accounts').catch(() => null);
-  Object.assign(C, { postId, post: null, media: null, thumb: null, dests: new Set(), custom: {}, options: defaultOptions(), tab: null, tiktokInfo: null, tiktokKey: null, uploading: false, readOnly: false });
+  Object.assign(C, { postId, idea, post: null, media: null, thumb: null, dests: new Set(), custom: {}, options: defaultOptions(), tab: null, tiktokInfo: null, tiktokKey: null, uploading: false, readOnly: false });
   $('#mainCaption').value = '';
   $('#note').value = '';
   $('#when').value = at ? toLocalInput(at) : '';
@@ -264,6 +274,11 @@ async function openComposer(postId = null, at = null) {
     for (const k of last) if (destByKey(k)) C.dests.add(k);
     $('#cStatus').textContent = '';
     $('#cTitle').textContent = 'New post';
+    if (idea) {
+      $('#mainCaption').value = idea.hook || '';
+      $('#note').value = idea.title;
+      if (idea.cover_id) { C.thumb = { id: idea.cover_id }; setThumb(C.thumb); }
+    }
   }
   C.tab = selPlatforms()[0] || null;
   $('#editArea').classList.toggle('hidden', C.readOnly);
@@ -579,6 +594,7 @@ async function save(mode) {
       ? await api(`/api/posts/${C.postId}`, { method: 'PUT', body })
       : await api('/api/posts', { method: 'POST', body });
     C.postId = p.id;
+    if (C.idea) await api(`/api/studio/ideas/${C.idea.id}`, { method: 'PUT', body: { post_id: p.id } });
     if (mode === 'now') {
       toast('Posting now…');
       openComposer(p.id);
@@ -613,9 +629,9 @@ $('#cDelete').addEventListener('click', async (e) => {
     history.replaceState(null, '', `#${view}`);
   }
   api('/api/accounts').then((a) => { state.accounts = a; }).catch(() => {});
-  show(['calendar', 'queue', 'accounts'].includes(view) ? view : 'calendar');
+  show(VIEWS.includes(view) ? view : 'home');
 }());
 window.addEventListener('hashchange', () => {
   const v = location.hash.slice(1).split('?')[0];
-  if (['calendar', 'queue', 'accounts'].includes(v) && v !== state.view) show(v);
+  if (VIEWS.includes(v) && v !== state.view) show(v);
 });
